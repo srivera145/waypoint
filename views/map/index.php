@@ -1,6 +1,7 @@
 <?php
 use EchoDial\Deck\Deck;
 use Keel\App\Models\RoutePreference;
+use Keel\App\Models\VehicleIcon;
 use Keel\App\Models\VehicleType;
 use Keel\App\Services\Units;
 use Keel\Core\Csrf;
@@ -26,6 +27,9 @@ if ($vehicle !== null) {
         'name' => (string) $vehicle['name'],
         'type' => $type,
         'emoji' => VehicleType::emoji($type),
+        // The 3D view's vehicle icon (views/partials/vehicle-icons.php).
+        'icon' => VehicleIcon::symbol($type),
+        'icon_color' => VehicleIcon::color($vehicle['icon_color'] ?? null),
         'large' => VehicleType::isLarge($type),
         'edit_url' => '/vehicles/' . (int) $vehicle['id'] . '/edit',
     ];
@@ -37,7 +41,7 @@ $json = static fn (mixed $value): string => htmlspecialchars((string) json_encod
 <html <?= Deck::htmlAttributes(lang: 'en') ?> <?= Deck::theme(mode: Theme::serverPreference()) ?>>
 <head>
 <?php require __DIR__ . '/../partials/head.php'; ?>
-<?php require __DIR__ . '/../partials/map-assets.php'; ?>
+<?php $map3d = true; require __DIR__ . '/../partials/map-assets.php'; ?>
 <script type="module" src="<?= htmlspecialchars($publicAsset('/js/map.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 </head>
 <body>
@@ -49,8 +53,10 @@ $json = static fn (mixed $value): string => htmlspecialchars((string) json_encod
         data-personality="<?= htmlspecialchars($personality, ENT_QUOTES, 'UTF-8') ?>"
         data-categories="<?= $json($categories) ?>"
         data-initial="<?= $json($initial) ?>"
+        data-drive="<?= (int) ($activeDriveId ?? 0) ?: '' ?>"
     >
         <div class="map-canvas" data-map role="region" aria-label="Map"></div>
+        <?php require __DIR__ . '/../partials/map-3d.php'; ?>
 
         <div class="map-fallback" data-map-fallback hidden>
             <div class="alert alert-warn">
@@ -165,6 +171,15 @@ $json = static fn (mixed $value): string => htmlspecialchars((string) json_encod
                 <div class="stack stack-2" role="group" aria-label="Route options" data-route-options></div>
 
                 <div class="stack stack-4" data-route-detail hidden>
+                    <div class="tabs" role="tablist" aria-label="About this route" data-route-tabs>
+                        <button type="button" class="tab" role="tab" id="route-tab" aria-selected="true" aria-controls="route-panel" data-tab="route">Route</button>
+                        <button type="button" class="tab" role="tab" id="lookahead-tab" aria-selected="false" aria-controls="lookahead-panel" tabindex="-1" data-tab="lookahead">
+                            Look Ahead
+                            <span class="badge" data-lookahead-count hidden></span>
+                        </button>
+                    </div>
+
+                    <div class="stack stack-4" id="route-panel" role="tabpanel" aria-labelledby="route-tab" data-panel="route">
                     <details class="disclosure card" data-why>
                         <summary>Why this route?</summary>
                         <div class="disclosure-body stack stack-2">
@@ -184,17 +199,29 @@ $json = static fn (mixed $value): string => htmlspecialchars((string) json_encod
                         </svg>
                         <p class="text-sm text-muted" data-elevation-summary></p>
                     </figure>
+                    </div>
+
+                    <div class="stack stack-2" id="lookahead-panel" role="tabpanel" aria-labelledby="lookahead-tab" data-panel="lookahead" hidden>
+                        <p class="text-sm text-muted">The first 100 miles of this route: weather when you get there, traffic, fuel, food, rest areas and campgrounds.</p>
+                        <p class="text-sm text-muted" data-lookahead-status role="status"></p>
+                        <ul class="list lookahead-list" data-lookahead-list></ul>
+                        <p class="text-sm text-muted" data-lookahead-attribution hidden></p>
+                    </div>
 
                     <div class="stack stack-2">
                         <button type="button" class="btn btn-primary btn-lg btn-block" data-save>
                             <?= Deck::icon('bookmark') ?>
                             <span data-save-label>Save route</span>
                         </button>
-                        <button type="button" class="btn btn-lg btn-block" disabled aria-describedby="start-note">
-                            <?= Deck::icon('arrow-right') ?>
-                            Start
-                        </button>
-                        <p id="start-note" class="text-sm text-muted">Navigation coming next.</p>
+                        <div class="cluster cluster-tight map-start-row">
+                            <button type="button" class="btn btn-lg grow" data-start>
+                                <?= Deck::icon('arrow-right') ?>
+                                <span data-start-label>Start</span>
+                            </button>
+                            <?php if ($simulationAllowed ?? false): ?>
+                            <button type="button" class="btn btn-lg btn-ghost" data-simulate title="Development only: drive this route with a pretend GPS">Simulate</button>
+                            <?php endif; ?>
+                        </div>
                     </div>
                 </div>
 
@@ -248,6 +275,7 @@ $json = static fn (mixed $value): string => htmlspecialchars((string) json_encod
                 <span class="text-sm text-muted nums" data-route-delta></span>
             </span>
             <span class="cluster cluster-tight text-sm text-muted nums" data-route-facts></span>
+            <span class="cluster cluster-tight route-card-lookahead" data-route-lookahead></span>
         </button>
     </template>
 

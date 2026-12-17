@@ -106,10 +106,29 @@ class PlaceApiFeatureTest extends TestCase
         $this->actingAs();
         $this->fake();
 
-        $response = $this->getJson('/api/places/search?q=zzqxq');
+        $before = $_ENV['DEV_REGIONS'] ?? null;
+        $_ENV['DEV_REGIONS'] = $_SERVER['DEV_REGIONS'] = 'utah,new-mexico';
 
-        self::assertSame(200, $response->status);
-        self::assertSame([], $response->json()['results']);
+        try {
+            $response = $this->getJson('/api/places/search?q=Perry%2C+Florida');
+
+            self::assertSame(200, $response->status);
+            self::assertSame([], $response->json()['results']);
+            // What the map says when nothing matches: which states this server has data for.
+            self::assertSame('Utah and New Mexico', $response->json()['coverage']);
+
+            $_ENV['DEV_REGIONS'] = $_SERVER['DEV_REGIONS'] = 'us';
+            self::assertSame('the United States', $this->getJson('/api/places/search?q=zzqxq')->json()['coverage']);
+
+            $_ENV['DEV_REGIONS'] = $_SERVER['DEV_REGIONS'] = '';
+            self::assertNull($this->getJson('/api/places/search?q=zzqxq')->json()['coverage']);
+        } finally {
+            if ($before === null) {
+                unset($_ENV['DEV_REGIONS'], $_SERVER['DEV_REGIONS']);
+            } else {
+                $_ENV['DEV_REGIONS'] = $_SERVER['DEV_REGIONS'] = $before;
+            }
+        }
     }
 
     public function testBadInputIsRejectedBeforeSearching(): void

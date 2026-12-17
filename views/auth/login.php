@@ -4,6 +4,8 @@ use Keel\Core\Csrf;
 use Keel\Core\Theme;
 
 $authMethod = $authMethod ?? 'both';
+$rememberDays = $rememberDays ?? 30;
+$signedOutEverywhere = $signedOutEverywhere ?? false;
 ?>
 <!DOCTYPE html>
 <html <?= Deck::htmlAttributes(lang: 'en') ?> <?= Deck::theme(mode: Theme::serverPreference()) ?>>
@@ -30,6 +32,13 @@ $authMethod = $authMethod ?? 'both';
                 <div class="alert alert-bad">
                     <?= Deck::icon('alert-circle') ?>
                     <p>That invite link is invalid, expired, or already used.</p>
+                </div>
+                <?php endif; ?>
+
+                <?php if ($signedOutEverywhere): ?>
+                <div class="alert alert-good" role="status">
+                    <?= Deck::icon('check-circle') ?>
+                    <p>You're signed out on every device, including the ones that kept you signed in.</p>
                 </div>
                 <?php endif; ?>
 
@@ -73,6 +82,15 @@ $authMethod = $authMethod ?? 'both';
                 </div>
                 <?php endif; ?>
 
+                <?php // In the Waypoint Android app this is always on and not shown (script below). ?>
+                <label class="check" data-remember-field>
+                    <input type="checkbox" id="remember" value="1">
+                    <span class="check-text">
+                        <span>Keep me signed in on this device</span>
+                        <span class="check-note">For <?= (int) $rememberDays ?> days after you last use it. Leave it off on a shared computer.</span>
+                    </span>
+                </label>
+
                 <p id="auth-error" class="error" hidden></p>
             </div>
         </section>
@@ -80,6 +98,16 @@ $authMethod = $authMethod ?? 'both';
 
     <script>
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>';
+
+        /* In the Waypoint Android app (Capacitor puts its plugins on the page) the sign-in is
+           always kept: an app has no shared-computer case, and Android ends it often. */
+        const inApp = !!(window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.WaypointShell);
+        const rememberBox = document.getElementById('remember');
+        if (inApp) {
+            rememberBox.checked = true;
+            document.querySelector('[data-remember-field]').hidden = true;
+        }
+        const remember = () => inApp || rememberBox.checked;
 
         const showError = (msg) => {
             const el = document.getElementById('auth-error');
@@ -141,6 +169,7 @@ $authMethod = $authMethod ?? 'both';
             const data = await post('/auth/otp/verify', {
                 email: document.getElementById('otp-email').value,
                 code: document.getElementById('otp-code').value,
+                remember: remember(),
             });
             if (data.success) {
                 window.location.href = data.redirect || '/dashboard';
@@ -152,7 +181,7 @@ $authMethod = $authMethod ?? 'both';
 
         <?php if ($authMethod === 'magic_link' || $authMethod === 'both'): ?>
         document.getElementById('magic-send').addEventListener('click', async () => {
-            const data = await post('/auth/magic/request', { email: document.getElementById('magic-email').value });
+            const data = await post('/auth/magic/request', { email: document.getElementById('magic-email').value, remember: remember() });
             if (data.success) {
                 document.getElementById('magic-sent').hidden = false;
             } else {

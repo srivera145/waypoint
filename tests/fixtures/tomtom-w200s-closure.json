@@ -1,0 +1,30 @@
+{
+  "_comment": "Synthetic, in the shape of a TomTom Incident Details v5 answer seen live on 2026-11-20 (not a stored TomTom result: their terms forbid keeping those). One closure of W 200 S between Redwood Rd and 900 W in Salt Lake City, listed three times as TomTom does: eastbound, westbound, and a second eastbound segment that starts about 480 m in. Plus a closure on an unnamed stretch between Orange St and Montgomery St, and road works 1 km off the route.",
+  "incidents": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[-111.93895, 40.7651], [-111.93690, 40.7651], [-111.93485, 40.7651], [-111.93280, 40.7651], [-111.93075, 40.7651], [-111.92870, 40.7651], [-111.92665, 40.7651], [-111.92460, 40.7651], [-111.92255, 40.7651], [-111.92050, 40.7651]]},
+      "properties": {"id": "TTI-w200s-TTR16561820052021000", "iconCategory": 8, "magnitudeOfDelay": 4, "delay": 0, "from": "UT-68/S Redwood Rd (W 200 S)", "to": "S 900 W (W 200 S)", "roadNumbers": [], "events": [{"description": "Closed", "code": 401, "iconCategory": 8}]}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[-111.92050, 40.7649], [-111.92314, 40.7649], [-111.92577, 40.7649], [-111.92841, 40.7649], [-111.93104, 40.7649], [-111.93368, 40.7649], [-111.93631, 40.7649], [-111.93895, 40.7649]]},
+      "properties": {"id": "TTI-w200s-TTR16561820124029000", "iconCategory": 8, "magnitudeOfDelay": 4, "delay": 0, "from": "S 900 W (W 200 S)", "to": "UT-68/S Redwood Rd (W 200 S)", "roadNumbers": [], "events": [{"description": "Closed", "code": 401, "iconCategory": 8}]}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[-111.93326, 40.7651], [-111.93184, 40.7651], [-111.93042, 40.7651], [-111.92900, 40.7651], [-111.92758, 40.7651], [-111.92616, 40.7651], [-111.92474, 40.7651], [-111.92332, 40.7651], [-111.92190, 40.7651], [-111.92050, 40.7651]]},
+      "properties": {"id": "TTI-w200s-TTR16564705524029000", "iconCategory": 8, "magnitudeOfDelay": 4, "delay": 0, "from": "UT-68/S Redwood Rd (W 200 S)", "to": "S 900 W (W 200 S)", "roadNumbers": [], "events": [{"description": "Closed", "code": 401, "iconCategory": 8}]}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[-111.94800, 40.7650], [-111.94600, 40.7650]]},
+      "properties": {"id": "TTI-orange-TTR16558934580013000", "iconCategory": 8, "magnitudeOfDelay": 4, "delay": 0, "from": "Orange St", "to": "Montgomery St", "roadNumbers": [], "events": [{"description": "Closed", "code": 401, "iconCategory": 8}]}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [-111.93000, 40.7740]},
+      "properties": {"id": "TTI-north-TTR16553163924005000", "iconCategory": 9, "delay": null, "from": "N 2200 W (W 700 N)", "to": "I-215 (W 700 N)", "roadNumbers": [], "events": [{"description": "Roadworks", "iconCategory": 9}]}
+    }
+  ]
+}

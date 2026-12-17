@@ -1,6 +1,7 @@
 <?php
 
 use Keel\App\Controllers\AuthController;
+use Keel\App\Controllers\BattleController;
 use Keel\App\Controllers\ActivityController;
 use Keel\App\Controllers\ApiFileController;
 use Keel\App\Controllers\ApiTokenController;
@@ -12,6 +13,11 @@ use Keel\App\Controllers\HealthController;
 use Keel\App\Controllers\LlmsTxtController;
 use Keel\App\Controllers\ManifestController;
 use Keel\App\Controllers\MapController;
+use Keel\App\Controllers\NavigationController;
+use Keel\App\Controllers\DiscoveryController;
+use Keel\App\Controllers\FactAdminController;
+use Keel\App\Controllers\OvernightAdminController;
+use Keel\App\Controllers\OvernightController;
 use Keel\App\Controllers\OrganizationController;
 use Keel\App\Controllers\PlaceController;
 use Keel\App\Controllers\RobotsController;
@@ -19,8 +25,11 @@ use Keel\App\Controllers\RouteController;
 use Keel\App\Controllers\RoutePreferenceController;
 use Keel\App\Controllers\SavedRouteController;
 use Keel\App\Controllers\SitemapController;
+use Keel\App\Controllers\SpokenAlertsController;
 use Keel\App\Controllers\SuperAdminController;
 use Keel\App\Controllers\ThemeController;
+use Keel\App\Controllers\SpeechOutcomeController;
+use Keel\App\Controllers\TriviaAdminController;
 use Keel\App\Controllers\TileController;
 use Keel\App\Controllers\StripeWebhookController;
 use Keel\App\Controllers\UnitSystemController;
@@ -68,6 +77,7 @@ $router->group(['middleware' => [CsrfMiddleware::class]], function ($router) use
     }
 
     $router->group(['middleware' => [AuthMiddleware::class]], function ($router) use ($multiTenancyEnabled) {
+        $router->post('/logout/everywhere', [AuthController::class, 'logoutEverywhere']);
         $router->post('/settings/theme', [ThemeController::class, 'update']);
 
         $router->get('/settings/api-tokens', [ApiTokenController::class, 'index']);
@@ -98,6 +108,10 @@ $router->group(['middleware' => [CsrfMiddleware::class]], function ($router) use
             $router->get('/dashboard', [DashboardController::class, 'index']);
             $router->post('/preferences/travel-mode', [RoutePreferenceController::class, 'updateTravelMode']);
             $router->post('/settings/units', [UnitSystemController::class, 'update']);
+            $router->post('/settings/spoken-alerts', [SpokenAlertsController::class, 'update']);
+            $router->post('/settings/spoken-categories', [SpokenAlertsController::class, 'updateCategories']);
+            $router->post('/settings/fun-facts', [SpokenAlertsController::class, 'updateFunFacts']);
+            $router->post('/settings/listening', [SpokenAlertsController::class, 'updateListening']);
 
             $router->get('/vehicles', [VehicleController::class, 'index']);
             $router->get('/vehicles/create', [VehicleController::class, 'create']);
@@ -108,6 +122,43 @@ $router->group(['middleware' => [CsrfMiddleware::class]], function ($router) use
             $router->post('/vehicles/{id}/activate', [VehicleController::class, 'activate']);
 
             $router->get('/map', [MapController::class, 'index']);
+            $router->get('/api/map/3d', [MapController::class, 'threeD']);
+
+            $router->get('/navigate/{id}', [NavigationController::class, 'show']);
+
+            // Road Battle: setup, the standalone game screen, and the speech-service notice.
+            $router->get('/battle/new', [BattleController::class, 'create']);
+            $router->post('/battle', [BattleController::class, 'store']);
+            $router->get('/battle/{id}', [BattleController::class, 'show']);
+            $router->post('/settings/speech-notice', [BattleController::class, 'acknowledge']);
+
+            // Road Battle's shared question bank, for super admins (everyone else goes to the dashboard).
+            $router->group(['middleware' => [RequireSuperAdminMiddleware::class]], function ($router) {
+                $router->get('/admin/trivia', [TriviaAdminController::class, 'index']);
+                $router->get('/admin/trivia/{id}/edit', [TriviaAdminController::class, 'edit']);
+                $router->post('/admin/trivia/{id}/update', [TriviaAdminController::class, 'update']);
+                $router->post('/admin/trivia/{id}/retire', [TriviaAdminController::class, 'retire']);
+                $router->post('/admin/trivia/{id}/reactivate', [TriviaAdminController::class, 'reactivate']);
+
+                // Overnight stops: the curated list drivers search from the driving view.
+                $router->get('/admin/overnight', [OvernightAdminController::class, 'index']);
+                $router->get('/admin/overnight/create', [OvernightAdminController::class, 'create']);
+                $router->post('/admin/overnight', [OvernightAdminController::class, 'store']);
+                $router->get('/admin/overnight/import', [OvernightAdminController::class, 'importForm']);
+                $router->post('/admin/overnight/import', [OvernightAdminController::class, 'import']);
+                $router->get('/admin/overnight/{id}/edit', [OvernightAdminController::class, 'edit']);
+                $router->post('/admin/overnight/{id}/update', [OvernightAdminController::class, 'update']);
+                $router->post('/admin/overnight/{id}/verify', [OvernightAdminController::class, 'verify']);
+                $router->post('/admin/overnight/{id}/retire', [OvernightAdminController::class, 'retire']);
+                $router->post('/admin/overnight/{id}/restore', [OvernightAdminController::class, 'restore']);
+
+                // Discovery's shared fun facts: list, flag review, edit, retire.
+                $router->get('/admin/facts', [FactAdminController::class, 'index']);
+                $router->get('/admin/facts/{id}/edit', [FactAdminController::class, 'edit']);
+                $router->post('/admin/facts/{id}/update', [FactAdminController::class, 'update']);
+                $router->post('/admin/facts/{id}/retire', [FactAdminController::class, 'retire']);
+                $router->post('/admin/facts/{id}/reactivate', [FactAdminController::class, 'reactivate']);
+            });
 
             $router->get('/routes', [SavedRouteController::class, 'index']);
             $router->get('/routes/{id}', [SavedRouteController::class, 'show']);
@@ -117,6 +168,31 @@ $router->group(['middleware' => [CsrfMiddleware::class]], function ($router) use
             // Session-authenticated JSON for the app's own pages: send X-CSRF-Token with a POST.
             $router->post('/api/routes', [RouteController::class, 'store']);
             $router->post('/api/saved-routes', [SavedRouteController::class, 'store']);
+            $router->post('/api/navigation/start', [NavigationController::class, 'start']);
+            $router->post('/api/navigation/{id}/reroute', [NavigationController::class, 'reroute']);
+            $router->post('/api/navigation/{id}/end', [NavigationController::class, 'end']);
+            $router->get('/api/navigation/{id}/lookahead', [NavigationController::class, 'lookAhead']);
+            $router->post('/api/navigation/{id}/lookahead/simulate', [NavigationController::class, 'simulateLookAhead']);
+            $router->get('/api/navigation/{id}/overnight', [OvernightController::class, 'search']);
+            $router->post('/api/navigation/{id}/stop', [OvernightController::class, 'choose']);
+            $router->post('/api/navigation/{id}/stop/arrived', [OvernightController::class, 'arrived']);
+            $router->post('/api/navigation/{id}/stop/clear', [OvernightController::class, 'clear']);
+            $router->post('/api/navigation/{id}/stop/report', [OvernightController::class, 'report']);
+            $router->get('/api/navigation/{id}/discovery', [DiscoveryController::class, 'window']);
+            $router->post('/api/navigation/{id}/discovery/prepare', [DiscoveryController::class, 'prepare']);
+            $router->post('/api/facts/{id}/played', [DiscoveryController::class, 'played']);
+            $router->post('/api/facts/{id}/flag', [DiscoveryController::class, 'flag']);
+            $router->post('/api/speech/outcomes', [SpeechOutcomeController::class, 'store']);
+            $router->post('/api/battle', [BattleController::class, 'storeJson']);
+            $router->get('/api/battle/{id}', [BattleController::class, 'state']);
+            $router->post('/api/battle/{id}/rounds', [BattleController::class, 'nextRound']);
+            $router->post('/api/battle/{id}/rounds/{round}/resolve', [BattleController::class, 'resolve']);
+            $router->post('/api/battle/{id}/rounds/{round}/skip', [BattleController::class, 'skip']);
+            $router->post('/api/battle/{id}/rounds/{round}/interrupt', [BattleController::class, 'interrupt']);
+            $router->post('/api/battle/{id}/pause', [BattleController::class, 'pause']);
+            $router->post('/api/battle/{id}/resume', [BattleController::class, 'resume']);
+            $router->post('/api/battle/{id}/end', [BattleController::class, 'end']);
+            $router->post('/api/battle/{id}/dispute', [BattleController::class, 'dispute']);
             $router->get('/api/places/search', [PlaceController::class, 'search']);
             $router->get('/api/places/reverse', [PlaceController::class, 'reverse']);
 

@@ -6,10 +6,21 @@
  *
  * The trip (destination, starting point) is mirrored into the URL, so the vehicle chip can
  * send the user to switch vehicles and land back on the same trip, re-routed.
+ *
+ * Each route option comes with its Look Ahead (the server's look_ahead): small weather and
+ * traffic badges on its card, and the selected route's list under the sheet's Look Ahead tab,
+ * with markers on the map.
  */
 import { createMap, decodePolyline, drawElevation, fitTo, MapLayout, mapUnavailableReason, RouteLayers, UNAVAILABLE_MESSAGES } from 'waypoint/map-core';
+import { LookAheadLayer, formatEta, renderList } from '/js/lookahead-ui.js';
+import { formatDistance } from '/js/nav-engine.js';
+import { wire3d } from '/js/map-3d-toggle.js';
+import { locationAllowed } from '/js/native-bridge.js';
 
 const screen = document.querySelector('[data-map-screen]');
+
+/** The URL's from= for "the device's location" (MapScreen's docs): never coordinates. */
+const CURRENT_FROM = 'current';
 
 if (screen) {
 	start(screen);
@@ -48,10 +59,18 @@ function start(screen) {
 		elevationSummary: $('[data-elevation-summary]'),
 		save: $('[data-save]'),
 		saveLabel: $('[data-save-label]'),
+		start: $('[data-start]'),
+		startLabel: $('[data-start-label]'),
+		simulate: $('[data-simulate]'),
 		travelMode: $('[data-travel-mode]'),
 		customToggle: $('[data-custom-toggle]'),
 		customModes: $('#custom-modes'),
 		fallback: $('[data-map-fallback]'),
+		tabs: $('[data-route-tabs]'),
+		lookCount: $('[data-lookahead-count]'),
+		lookStatus: $('[data-lookahead-status]'),
+		lookList: $('[data-lookahead-list]'),
+		lookAttribution: $('[data-lookahead-attribution]'),
 	};
 
 	const templates = {
@@ -82,6 +101,9 @@ function start(screen) {
 
 	let map = null;
 	let routeLayers = null;
+	let lookLayer = null;
+	let view3d = null; // the 3D session while 3D is open (map-3d.js), else null
+	let lines = []; // the plan's decoded route lines, for 3D
 
 	/* --- Requests ------------------------------------------------------------ */
 
@@ -192,9 +214,11 @@ function start(screen) {
 		try {
 			map = createMap({ container: $('[data-map]'), tilesUrl: screen.dataset.tilesUrl, onFailure: showMapFallback });
 			routeLayers = new RouteLayers(map, { onPick: (index) => selectRoute(index, { fromMap: true }) });
+			lookLayer = new LookAheadLayer(map, screen, { onPick: (item) => showLookAheadItem(item) });
 		} catch (error) {
 			map = null;
 			routeLayers = null;
+			lookLayer = null;
 			showMapFallback('no-webgl');
 		}
 	}
@@ -271,12 +295,30 @@ function start(screen) {
 		}
 	});
 
-	// Already allowed: find the user quietly, so the first search is biased toward them.
-	navigator.permissions?.query({ name: 'geolocation' }).then((status) => {
-		if (status.state === 'granted') {
-			locate().catch(() => {});
+	// Already allowed: find the user quietly, so the trip starts from them, the first search is
+	// biased toward them and, with nothing else to show yet, the map opens where they are. In the
+	// Android app, "allowed" is the app's permission (native-bridge.js locationAllowed).
+	let mapTouched = false;
+	map?.on('dragstart', () => {
+		mapTouched = true;
+	});
+	map?.on('zoomstart', (event) => {
+		if (event.originalEvent) {
+			mapTouched = true;
 		}
-	}).catch(() => {});
+	});
+
+	locationAllowed().then((allowed) => {
+		if (!allowed) {
+			return;
+		}
+
+		locate().then((position) => {
+			if (map && !mapTouched && !trip.destination && !trip.origin && !trip.plan) {
+				map.easeTo({ center: [position.lng, position.lat], zoom: Math.max(map.getZoom(), 13), padding: layout.padding() });
+			}
+		}).catch(() => {});
+	});
 
 	/* --- Search -------------------------------------------------------------- */
 
@@ -367,7 +409,13 @@ function start(screen) {
 		}
 
 		const places = response.data.results ?? [];
-		renderResults(places, places.length === 0 ? `No places match “${query}”. Try a town, an address or a business name.` : '');
+		renderResults(places, places.length === 0 ? noMatches(query, response.data.coverage) : '');
+	}
+
+	// The server names the area its map data covers (DEV_REGIONS: "the United States", or a few
+	// states while developing), so a real place outside it doesn't read as a typo.
+	function noMatches(query, coverage) {
+		return `No places match “${query}”${coverage ? ` in ${coverage}` : ''}. Try a town, an address or a business name.`;
 	}
 
 	function searchProblem(response) {
@@ -504,9 +552,14 @@ function start(screen) {
 			params.set('to_label', trip.destination.label);
 		}
 
+		// A picked starting point travels in the URL; the device's location never does (it would
+		// sit in the address bar and the browser's history). from=current stands for it, and the
+		// page finds the location again when it opens.
 		if (trip.origin) {
 			params.set('from', point(trip.origin));
 			params.set('from_label', trip.origin.label);
+		} else if (trip.destination) {
+			params.set('from', CURRENT_FROM);
 		}
 
 		const query = params.toString();
@@ -519,6 +572,7 @@ function start(screen) {
 
 		el.originLabel.textContent = trip.origin?.label ?? 'Your location';
 		routeLayers?.setEnds(trip.origin ?? trip.position, trip.destination);
+		view3d?.setEnds(trip.origin ?? trip.position, trip.destination);
 	}
 
 	/* --- Planning ------------------------------------------------------------ */
@@ -531,6 +585,10 @@ function start(screen) {
 		el.detail.hidden = true;
 		el.clearance.hidden = true;
 		routeLayers?.setRoutes([]);
+		lookLayer?.setItems([]);
+		lines = [];
+		view3d?.setRoutes([], 0, null);
+		view3d?.setLookAhead([]);
 	}
 
 	async function planRoute() {
@@ -570,12 +628,13 @@ function start(screen) {
 		}
 
 		routeLayers?.setEnds(origin, trip.destination);
+		view3d?.setEnds(origin, trip.destination);
 		el.subtitle.textContent = (origin.current ? 'From your location' : `From ${origin.label}`) + (vehicle ? ` · ${vehicle.name}` : '');
 		showLoading(vehicle ? `Finding routes for ${vehicle.name}…` : 'Finding routes…');
 
 		const response = await api('/api/routes', {
 			method: 'POST',
-			body: { origin: { lat: origin.lat, lng: origin.lng }, destination: { lat: trip.destination.lat, lng: trip.destination.lng } },
+			body: { origin: { lat: origin.lat, lng: origin.lng }, destination: { lat: trip.destination.lat, lng: trip.destination.lng, label: trip.destination.label } },
 			timeout: 90000,
 			signal: controller.signal,
 		});
@@ -635,7 +694,7 @@ function start(screen) {
 		el.clearance.hidden = notice === null;
 		el.clearanceText.textContent = notice ?? '';
 
-		const lines = plan.options.map((option) => {
+		lines = plan.options.map((option) => {
 			try {
 				return decodePolyline(option.polyline, option.polyline_precision ?? 6);
 			} catch (error) {
@@ -647,6 +706,7 @@ function start(screen) {
 		const recommended = Math.max(0, plan.options.findIndex((option) => option.recommended));
 		routeLayers?.setRoutes(lines, recommended);
 		selectRoute(recommended);
+		view3d?.setRoutes(lines, recommended, profileOf(plan.options[recommended]));
 		fitTrip();
 	}
 
@@ -676,6 +736,7 @@ function start(screen) {
 			facts.push('grades not measured');
 		}
 		$('[data-route-facts]', card).replaceChildren(...facts.map((fact) => Object.assign(document.createElement('span'), { textContent: fact })));
+		$('[data-route-lookahead]', card).replaceChildren(...lookAheadBadges(option.look_ahead));
 
 		card.addEventListener('click', () => selectRoute(index));
 
@@ -711,8 +772,128 @@ function start(screen) {
 			? `Climbs ${option.display.total_climb} in all. Highest point ${option.display.highest}, lowest ${option.display.lowest}.`
 			: 'Elevation isn\'t available for this route, so its grades aren\'t known.';
 
+		renderLookAhead(option);
 		renderSaveState();
+		view3d?.select(index, profileOf(option));
 	}
+
+	/** The option's elevation profile, or null when it has none. */
+	function profileOf(option) {
+		return option?.elevation?.available ? option.elevation.profile : null;
+	}
+
+	/* --- Look Ahead ------------------------------------------------------------ */
+
+	function badge(text, tone = '') {
+		return Object.assign(document.createElement('span'), { className: `badge ${tone}`.trim(), textContent: text });
+	}
+
+	/**
+	 * The card's weather and traffic badges: the worst item, or that there is none. Traffic
+	 * shows nothing at all when no traffic provider is set up.
+	 */
+	function lookAheadBadges(lookAhead) {
+		if (!lookAhead) {
+			return [];
+		}
+
+		const badges = [];
+		const { weather, traffic } = lookAhead;
+		const tone = (item) => (item.severity === 'warning' ? 'badge-bad' : item.severity === 'notice' ? 'badge-warn' : '');
+		const more = (summary) => (summary.count > 1 ? ` +${summary.count - 1}` : '');
+
+		if (weather?.enabled) {
+			if (!weather.available) {
+				badges.push(badge('Weather unavailable'));
+			} else if (weather.worst) {
+				badges.push(badge(`${weather.worst.icon} ${weather.worst.title}${more(weather)}`, tone(weather.worst)));
+			} else {
+				badges.push(badge('No weather alerts', 'badge-good'));
+			}
+		}
+
+		if (traffic?.enabled) {
+			if (!traffic.available) {
+				badges.push(badge('Traffic unavailable'));
+			} else if (traffic.worst) {
+				badges.push(badge(`${traffic.worst.icon} ${traffic.worst.title}${more(traffic)}`, tone(traffic.worst)));
+			} else {
+				badges.push(badge('No incidents', 'badge-good'));
+			}
+		}
+
+		return badges;
+	}
+
+	function renderLookAhead(option) {
+		const lookAhead = option.look_ahead ?? { items: [], notes: [] };
+		const units = trip.plan?.unit_system ?? 'imperial';
+		const items = lookAhead.items ?? [];
+		const notable = items.filter((item) => item.severity !== 'info').length;
+
+		el.lookCount.hidden = notable === 0;
+		el.lookCount.textContent = String(notable);
+		el.lookCount.className = `badge ${items.some((item) => item.severity === 'warning') ? 'badge-bad' : 'badge-warn'}`;
+
+		const count = renderList(el.lookList, items, { units, onSelect: showLookAheadItem });
+		const notes = lookAhead.notes ?? [];
+		el.lookStatus.textContent = [count === 0 ? 'Nothing found along this route.' : '', ...notes].filter(Boolean).join(' ');
+		el.lookStatus.hidden = el.lookStatus.textContent === '';
+		el.lookAttribution.textContent = lookAhead.traffic?.enabled ? lookAhead.traffic.attribution ?? '' : '';
+		el.lookAttribution.hidden = el.lookAttribution.textContent === '';
+		lookLayer?.setItems(items);
+		view3d?.setLookAhead(items);
+	}
+
+	/** From the list or a marker: the map goes to the item, the list row says which. */
+	function showLookAheadItem(item) {
+		const units = trip.plan?.unit_system ?? 'imperial';
+		lookLayer?.select(item.id);
+		showTab('lookahead');
+		el.lookList.querySelectorAll('[data-lookahead-item]').forEach((row) => row.setAttribute('aria-current', row.dataset.lookaheadItem === item.id ? 'true' : 'false'));
+		el.lookList.querySelector(`[data-lookahead-item="${CSS.escape(item.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		if (view3d) {
+			view3d.focusLookAhead(item);
+		} else {
+			map?.easeTo({ center: [item.lng, item.lat], zoom: Math.max(map.getZoom(), 12), duration: 600 });
+		}
+		window.Deck?.toast({
+			kind: item.severity === 'warning' ? 'bad' : item.severity === 'notice' ? 'warn' : 'info',
+			title: `${item.icon} ${item.title}`,
+			text: [`${formatDistance(item.distance_ahead_m, units)} from the start${item.eta ? `, about ${formatEta(item.eta)}` : ''}`, item.detail, `Source: ${item.source}`].filter(Boolean).join(' · '),
+		});
+	}
+
+	/* Tabs: Deck styles them and marks the selected one; the panels and keys are ours. */
+	function showTab(name) {
+		el.tabs.querySelectorAll('[role="tab"]').forEach((tab) => {
+			const selected = tab.dataset.tab === name;
+			tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+			tab.tabIndex = selected ? 0 : -1;
+		});
+		screen.querySelectorAll('[data-panel]').forEach((panel) => {
+			panel.hidden = panel.dataset.panel !== name;
+		});
+	}
+
+	el.tabs.addEventListener('click', (event) => {
+		const tab = event.target.closest('[role="tab"]');
+
+		if (tab) {
+			showTab(tab.dataset.tab);
+		}
+	});
+	el.tabs.addEventListener('keydown', (event) => {
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+			return;
+		}
+
+		const tabs = [...el.tabs.querySelectorAll('[role="tab"]')];
+		const next = tabs[(tabs.indexOf(document.activeElement) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+		showTab(next.dataset.tab);
+		next.focus();
+		event.preventDefault();
+	});
 
 	/* --- Saving -------------------------------------------------------------- */
 
@@ -752,6 +933,8 @@ function start(screen) {
 			timeout: 90000,
 			body: {
 				origin: { lat: origin.lat, lng: origin.lng, label: origin.current ? await currentLocationLabel(origin) : origin.label },
+				// "device": planning it again later starts from wherever the user is then.
+				origin_source: origin.current ? 'device' : 'place',
 				destination: trip.destination,
 				vehicle_id: plan.vehicle.id,
 				label: option.label,
@@ -779,6 +962,57 @@ function start(screen) {
 			actions: response.status === 409 ? [{ label: 'Plan it again', onClick: planRoute }] : [],
 		});
 	});
+
+	/* --- Starting navigation -------------------------------------------------------- */
+
+	/**
+	 * Start (or, in development, Simulate): the server plans the chosen route again, exactly
+	 * as when saving, opens a drive and answers with its driving view, where the pre-drive
+	 * card and its Go button wait. Go is tapped there, so the browser lets that page speak.
+	 */
+	async function startNavigation(simulate) {
+		const plan = trip.plan;
+		const option = plan?.options[trip.selected];
+		const origin = trip.plannedFrom;
+
+		if (!option || !origin) {
+			return;
+		}
+
+		el.start.disabled = true;
+		el.simulate && (el.simulate.disabled = true);
+		el.startLabel.textContent = 'Starting…';
+
+		const response = await api('/api/navigation/start', {
+			method: 'POST',
+			timeout: 90000,
+			body: {
+				origin: { lat: origin.lat, lng: origin.lng, label: origin.current ? 'Your location' : origin.label },
+				destination: trip.destination,
+				vehicle_id: plan.vehicle.id,
+				label: option.label,
+				polyline: option.polyline,
+			},
+		});
+
+		if (response.ok) {
+			location.assign(response.data.url + (simulate ? '?simulate=1' : ''));
+			return;
+		}
+
+		el.start.disabled = false;
+		el.simulate && (el.simulate.disabled = false);
+		el.startLabel.textContent = 'Start';
+
+		if (response.status === 409) {
+			showMessage({ tone: 'warn', title: 'This route has changed', text: response.data.error, actions: [{ label: 'Plan it again', onClick: planRoute }] });
+		} else {
+			showPlanProblem(response);
+		}
+	}
+
+	el.start.addEventListener('click', () => startNavigation(false));
+	el.simulate?.addEventListener('click', () => startNavigation(true));
 
 	/* --- Travel mode ------------------------------------------------------------ */
 
@@ -822,6 +1056,31 @@ function start(screen) {
 			planRoute();
 		}
 	});
+
+	/* --- 3D ---------------------------------------------------------------------- */
+
+	// Selection, Look Ahead and the trip's ends are shared with 2D; the 2D map is left where it was.
+	if (unavailable !== 'no-webgl') {
+		wire3d({
+			screen,
+			layout,
+			host: {
+				units: () => trip.plan?.unit_system ?? 'imperial',
+				snapshot: () => ({
+					lines,
+					selected: trip.selected,
+					profile: profileOf(trip.plan?.options[trip.selected]),
+					ends: { origin: trip.plannedFrom ?? trip.origin ?? trip.position, destination: trip.destination },
+					lookahead: trip.plan?.options[trip.selected]?.look_ahead?.items ?? [],
+				}),
+				selectRoute: (index) => selectRoute(index, { fromMap: true }),
+				showLookAheadItem,
+			},
+			onView: (session) => {
+				view3d = session;
+			},
+		});
+	}
 
 	/* --- Arriving with a trip --------------------------------------------------- */
 

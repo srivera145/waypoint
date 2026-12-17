@@ -9,6 +9,8 @@ use Keel\Core\Env;
  *
  *   MAP_TILES_URL   the browser loads the archive from here: a CDN, or a path a static web
  *                   server answers with range requests. Takes precedence when set.
+ *   DEV_REGIONS     otherwise, in development, Waypoint serves the archive built for those
+ *                   states (storage/maps/utah+new-mexico.pmtiles, DevRegions) once it exists.
  *   MAP_TILES_PATH  otherwise Waypoint serves this file itself at LOCAL_URL. Relative paths
  *                   are from the project root.
  *
@@ -30,9 +32,15 @@ class MapTiles
         return self::localPath() !== null ? self::LOCAL_URL : null;
     }
 
-    /** MAP_TILES_PATH as an absolute path, when it names a readable file. */
+    /** The DEV_REGIONS archive once built, else MAP_TILES_PATH, as an absolute path to a readable file. */
     public static function localPath(): ?string
     {
+        $regions = DevRegions::tilesPath();
+
+        if ($regions !== null && is_file($regions) && is_readable($regions)) {
+            return $regions;
+        }
+
         $path = trim((string) Env::get('MAP_TILES_PATH', ''));
 
         if ($path === '') {

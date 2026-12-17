@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use Keel\App\Models\RoutePreference;
 use Keel\App\Models\Vehicle;
+use Keel\App\Services\Maps\MapScreen;
 use Tests\TestCase;
 
 class MapScreenFeatureTest extends TestCase
@@ -69,7 +70,7 @@ class MapScreenFeatureTest extends TestCase
         self::assertStringContainsString('My RV · 12&#039;6&quot;', $page);
         self::assertStringContainsString('href="/vehicles?return_to=%2Fmap"', $page);
         self::assertStringContainsString('data-tiles-url="/tiles/basemap.pmtiles"', $page);
-        self::assertSame(['id' => $rvId, 'name' => 'My RV', 'type' => 'rv', 'emoji' => '🚐', 'large' => true, 'edit_url' => "/vehicles/{$rvId}/edit"], self::data($page, 'data-vehicle'));
+        self::assertSame(['id' => $rvId, 'name' => 'My RV', 'type' => 'rv', 'emoji' => '🚐', 'icon' => 'vi-rv', 'icon_color' => 'brand', 'large' => true, 'edit_url' => "/vehicles/{$rvId}/edit"], self::data($page, 'data-vehicle'));
         // Flat is one of Custom's modes, so Custom is open and Flat is the pressed one.
         self::assertMatchesRegularExpression('/value="flat" class="chip" aria-pressed="true"/', $page);
         self::assertMatchesRegularExpression('/aria-pressed="true" aria-expanded="true" aria-controls="custom-modes"/', $page);
@@ -98,6 +99,22 @@ class MapScreenFeatureTest extends TestCase
         self::assertNull($bad['to']);
         self::assertNull($bad['from'], 'A point without a label is ignored.');
         self::assertSame('<script>', $bad['q']);
+    }
+
+    public function testStartingFromTheDevicesLocationPutsNoCoordinatesInTheUrl(): void
+    {
+        $user = $this->actingAs();
+        $this->rv((int) $user['id']);
+
+        // map.js writes from=current for "Your location"; the page locates the device itself.
+        $page = $this->get('/map?to=40.646092,-111.497996&to_label=Park+City&from=current');
+        self::assertSame(200, $page->status);
+        self::assertNull(self::data($page->body, 'data-initial')['from']);
+        self::assertSame('/map?to=40.646092,-111.497996&to_label=Park+City&from=current', MapScreen::returnPath('/map?to=40.646092,-111.497996&to_label=Park+City&from=current'));
+
+        $script = (string) file_get_contents(dirname(__DIR__, 2) . '/public_html/js/map.js');
+        self::assertStringContainsString("const CURRENT_FROM = 'current';", $script);
+        self::assertStringContainsString("params.set('from', CURRENT_FROM);", $script);
     }
 
     public function testWithoutABasemapTheMapScreenStillLoads(): void
@@ -145,7 +162,7 @@ class MapScreenFeatureTest extends TestCase
         $user = $this->actingAs();
         $carId = Vehicle::create((int) $user['id'], ['name' => 'My Car', 'type' => 'car', 'length_m' => 4.5, 'width_m' => 1.8, 'height_m' => 1.5, 'weight_kg' => 1500], true);
         $rvId = $this->rv((int) $user['id'], false);
-        $trip = '/map?to=40.646092,-111.497996&to_label=Park+City';
+        $trip = '/map?to=40.646092,-111.497996&to_label=Park+City&from=current';
 
         $list = $this->get('/vehicles?return_to=' . rawurlencode($trip))->body;
         self::assertStringContainsString('Back to the map', $list);

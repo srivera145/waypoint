@@ -1,0 +1,14 @@
+{
+  "dev": {
+    "url": "http://localhost:8765",
+    "comment": "The dev PHP server on this computer, reached from the phone through `adb reverse tcp:8765 tcp:8765` (README: Dev setup)."
+  },
+  "staging": {
+    "url": "",
+    "comment": "Set to the staging site's https URL, or pass WAYPOINT_URL when syncing."
+  },
+  "production": {
+    "url": "",
+    "comment": "Set to the production site's https URL, or pass WAYPOINT_URL when syncing."
+  }
+}

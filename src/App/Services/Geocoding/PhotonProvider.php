@@ -26,6 +26,9 @@ class PhotonProvider implements GeocodingProvider
     /** @var \Closure(string $url, int $connectTimeoutS, int $timeoutS): array{status: int, body: ?string, error: string} */
     private \Closure $transport;
 
+    /** True when requests go out over curl here (reverseMany() then runs several at once). */
+    private bool $defaultTransport;
+
     /**
      * @param ?\Closure $transport sends one GET; tests pass a fake. Returns the HTTP status, the
      *        body (null when nothing came back) and a transport error ('' on success).
@@ -38,6 +41,7 @@ class PhotonProvider implements GeocodingProvider
         ?\Closure $transport = null,
     ) {
         $this->baseUrl = rtrim($baseUrl, '/');
+        $this->defaultTransport = $transport === null;
         $this->transport = $transport ?? $this->curl(...);
     }
 
@@ -133,6 +137,10 @@ class PhotonProvider implements GeocodingProvider
         }
 
         $label = $text('name') ?? $streetLine ?? $town ?? $county ?? $state;
+        // Before the postcode is added to it below.
+        $stateName = $state;
+        // A place that is itself a town has no city of its own in Photon: it is the town.
+        $townName = $town ?? (in_array($type, ['city', 'locality'], true) ? $text('name') : null);
 
         if ($label === null) {
             return null;
@@ -167,7 +175,111 @@ class PhotonProvider implements GeocodingProvider
             lng: round($lng, 7),
             category: PlaceCategory::fromOsm($text('osm_key'), $text('osm_value')),
             sourceRef: $osmType !== null && $osmId !== null ? 'osm:' . $osmType . $osmId : null,
+            town: $townName,
+            county: $county,
+            state: $stateName,
+            city: $text('city') ?? ($type === 'city' ? $text('name') : null),
         );
+    }
+
+    /** How many reverse lookups reverseMany() keeps in flight at once. */
+    private const REVERSE_CONCURRENCY = 8;
+
+    public function reverseMany(array $points): array
+    {
+        if ($points === []) {
+            return [];
+        }
+
+        $urls = [];
+
+        foreach ($points as $key => [$lat, $lng]) {
+            $urls[$key] = $this->baseUrl . '/reverse?' . http_build_query(['lat' => round((float) $lat, 5), 'lon' => round((float) $lng, 5), 'limit' => 1, 'lang' => $this->language], '', '&', PHP_QUERY_RFC3986);
+        }
+
+        $bodies = $this->defaultTransport ? $this->getMany($urls) : array_map(fn (string $url): array => ($this->transport)($url, $this->connectTimeoutS, $this->timeoutS), $urls);
+        $answers = [];
+        $failed = 0;
+
+        foreach ($points as $key => [$lat, $lng]) {
+            $result = $bodies[$key] ?? ['status' => 0, 'body' => null, 'error' => 'not sent'];
+            $decoded = is_string($result['body'] ?? null) && ($result['error'] ?? '') === '' && (int) ($result['status'] ?? 0) === 200 ? json_decode($result['body'], true) : null;
+
+            if (!is_array($decoded) || !is_array($decoded['features'] ?? null)) {
+                $failed++;
+                $answers[$key] = null;
+                continue;
+            }
+
+            $answers[$key] = PlaceResult::unnamed((float) $lat, (float) $lng);
+
+            foreach ($decoded['features'] as $feature) {
+                if (($place = $this->placeFromFeature($feature)) !== null) {
+                    $answers[$key] = $place;
+                    break;
+                }
+            }
+        }
+
+        if ($failed === count($points)) {
+            $this->logFailure('Photon unreachable for reverse lookups', ['points' => count($points)]);
+            throw GeocodingException::unavailable();
+        }
+
+        return $answers;
+    }
+
+    /** @return array<string|int, array{status: int, body: ?string, error: string}> */
+    private function getMany(array $urls): array
+    {
+        $multi = curl_multi_init();
+        $queue = $urls;
+        $handles = [];
+        $results = [];
+
+        $add = function () use (&$queue, &$handles, $multi): void {
+            while (count($handles) < self::REVERSE_CONCURRENCY && $queue !== []) {
+                $key = array_key_first($queue);
+                $handle = curl_init($queue[$key]);
+                unset($queue[$key]);
+                curl_setopt_array($handle, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_HTTPHEADER => ['Accept: application/json'],
+                    CURLOPT_CONNECTTIMEOUT => $this->connectTimeoutS,
+                    CURLOPT_TIMEOUT => $this->timeoutS,
+                ]);
+                curl_multi_add_handle($multi, $handle);
+                $handles[(int) $handle] = [$key, $handle];
+            }
+        };
+
+        $add();
+
+        while ($handles !== []) {
+            curl_multi_exec($multi, $running);
+
+            while (($info = curl_multi_info_read($multi)) !== false) {
+                [$key, $handle] = $handles[(int) $info['handle']];
+                unset($handles[(int) $info['handle']]);
+                $body = curl_multi_getcontent($handle);
+                $results[$key] = [
+                    'status' => (int) curl_getinfo($handle, CURLINFO_HTTP_CODE),
+                    'body' => $info['result'] === CURLE_OK && is_string($body) ? $body : null,
+                    'error' => $info['result'] === CURLE_OK ? '' : curl_strerror($info['result']),
+                ];
+                curl_multi_remove_handle($multi, $handle);
+                curl_close($handle);
+                $add();
+            }
+
+            if ($handles !== []) {
+                curl_multi_select($multi, 0.2);
+            }
+        }
+
+        curl_multi_close($multi);
+
+        return $results;
     }
 
     /** @return list<mixed> the response's features */

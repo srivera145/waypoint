@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps the places inside a bounding box from a Photon JSON dump.
+"""Keeps the places inside one or more bounding boxes from a Photon JSON dump.
 
 Reads a decompressed dump on stdin and writes the filtered dump to stdout, ready for
 `photon import -import-file -`. The header and country lines pass through unchanged. A place
@@ -10,7 +10,9 @@ dropped when none does.
       | python3 region_filter.py --bbox=-114.06,36.99,-109.03,42.01 \\
       | java -jar photon.jar import -import-file -
 
-Photon's own -country-codes filter stops at countries; this is how Waypoint gets one state.
+Photon's own -country-codes filter stops at countries; this is how Waypoint gets one state, or
+several: repeat --bbox, or separate boxes with ";" in one value (PHOTON_BBOX in Docker), and a
+place inside any of them is kept.
 Standard library only, so any Python 3.8 or later runs it.
 """
 
@@ -23,6 +25,10 @@ import sys
 # Matching the bytes avoids parsing tens of millions of JSON lines; anything else is parsed.
 CENTROID = re.compile(rb'"centroid":\[(-?[0-9][0-9.eE+-]*),(-?[0-9][0-9.eE+-]*)\]')
 PLACE = b'{"type":"Place"'
+
+
+def parse_bboxes(text):
+    return [parse_bbox(part) for part in text.split(";") if part.strip() != ""]
 
 
 def parse_bbox(text):
@@ -39,12 +45,13 @@ def parse_bbox(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--bbox", required=True, type=parse_bbox, help="min_lon,min_lat,max_lon,max_lat")
+    parser.add_argument("--bbox", required=True, action="append", type=parse_bboxes,
+                        help="min_lon,min_lat,max_lon,max_lat; repeat it, or separate boxes with ';'")
     args = parser.parse_args()
-    min_lon, min_lat, max_lon, max_lat = args.bbox
+    boxes = [box for group in args.bbox for box in group]
 
     def inside(lon, lat):
-        return min_lon <= lon <= max_lon and min_lat <= lat <= max_lat
+        return any(box[0] <= lon <= box[2] and box[1] <= lat <= box[3] for box in boxes)
 
     def document_inside(document):
         centroid = document.get("centroid") if isinstance(document, dict) else None

@@ -26,6 +26,63 @@
 }
 
 @layer app.components {
+  /* Modals inside the safe area, with a body that scrolls. In the Android app the page runs
+     edge to edge (viewport-fit=cover) and Deck's reset leaves a dialog's margin at 0, so a
+     modal sat under the status bar; env() is 0 in a browser, so nothing moves there. Deck's
+     .modal clips at its max size but isn't a column, so a long body (large text, say) pushed
+     the footer's buttons out of reach: as a column, the body takes what's left and scrolls. */
+  .modal {
+    margin-block-start: env(safe-area-inset-top);
+    max-block-size: min(85dvh, 48rem, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+
+  .modal[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal > .modal-header,
+  .modal > .modal-footer,
+  .modal-step > .modal-header,
+  .modal-step > .modal-footer {
+    flex: none;
+  }
+
+  .modal > .modal-body,
+  .modal-step > .modal-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* Sheets (Look Ahead, Road Battle) the same way: Deck's .sheet clips at 88dvh but isn't a
+     column, so its .sheet-body (which has overflow-y: auto) grew to the whole list and was cut
+     off instead of scrolling, on a short screen or with large text. As a column the grip and
+     header keep their size and the body takes what's left and scrolls. */
+  .sheet {
+    max-block-size: min(88dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+
+  .sheet[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet > .sheet-grip,
+  .sheet > .sheet-header {
+    flex: none;
+  }
+
+  .sheet > .sheet-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* One of several alternative header/body/footer sets in a modal (the app's permission
+     steps): laid out as if its three parts were the modal's own. */
+  .modal-step {
+    display: contents;
+  }
+
   /* A table inside a card. .table-wrap brings its own border and radius, so
      inside a .card it draws a second frame one pixel in from the first. */
   .card > .table-wrap {
@@ -119,6 +176,17 @@
   }
   .segmented > a { text-decoration: none; }
 
+  /* A .segmented built from radio inputs (hidden with .sr-only inside each label): Deck styles
+     the chosen one only by aria-selected/.is-active, so :has(:checked) is ours. Labels keep the
+     full touch target. */
+  .segmented.rb-choice > label { min-block-size: var(--tap); }
+  .segmented > label:has(:checked) {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-1);
+  }
+  .segmented > label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+
   /* .scroller pads its row by the page gutter and snaps each child's start edge, but sets
      no scroll-padding, so the snap port is the unpadded box: Chrome snaps the first child
      flush to the screen edge on load and scrolls the gutter out of view. Matching
@@ -147,13 +215,69 @@
   .route-card[aria-pressed="true"] { border-color: var(--brand); }
   .route-card .badge { align-self: start; }
   .route-card-time { font-size: var(--text-lg); align-items: baseline; }
+  .route-card-lookahead:empty { display: none; }
+
+  /* Look Ahead's list (map sheet and driving view): one button per item, its distance and
+     arrival time on the right. Warnings carry a red edge so they stand out in a long list. */
+  .lookahead-list > li { list-style: none; }
+
+  /* Overnight: places to stop for the night, in the driving view's sheet. */
+  .overnight-list > li { list-style: none; }
+  .overnight-item { align-items: flex-start; }
+  .overnight-item .badge { align-self: flex-start; }
+  .overnight-list [data-overnight-reserve][aria-disabled] { opacity: 0.55; }
+  .lookahead-row {
+    inline-size: 100%;
+    gap: var(--space-3);
+    text-align: start;
+    background: none;
+    border: 0;
+    border-inline-start: 3px solid transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .lookahead-row:hover { background: var(--surface-hover); }
+  .lookahead-row[data-severity="warning"] { border-inline-start-color: var(--bad-600); }
+  .lookahead-row[data-severity="notice"] { border-inline-start-color: var(--warn-500); }
+  .lookahead-row .list-main { min-inline-size: 0; }
+  .lookahead-row .list-sub { white-space: normal; }
+  .lookahead-trail { display: grid; justify-items: end; flex: none; }
   .route-skeleton { block-size: 6.5rem; border-radius: var(--r-md); }
 
   /* The elevation profile under the selected route. The SVG stretches to its box
      (preserveAspectRatio="none"), and the line keeps a constant width as it does. */
+  /* Start, with Simulate beside it in development: one row, Start taking the room. */
+  .map-start-row { flex-wrap: nowrap; }
+
   .elevation-chart { display: block; inline-size: 100%; block-size: 5rem; overflow: visible; }
   .elevation-area { fill: color-mix(in oklab, var(--brand) 16%, transparent); }
   .elevation-line { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linejoin: round; }
+
+  /* While 3D is open, map-3d.js wraps the chart to make it a slider: a cursor line and a dot
+     at the height there. pan-y leaves vertical swipes to the sheet's scrolling. */
+  .elevation-scrub { position: relative; touch-action: pan-y; cursor: crosshair; border-radius: var(--r-sm); }
+  .elevation-scrub:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .elevation-cursor {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 2px;
+    margin-inline-start: -1px;
+    background: var(--text);
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .elevation-dot {
+    position: absolute;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    margin: -0.4375rem 0 0 -0.4375rem;
+    border-radius: var(--r-full);
+    background: var(--brand);
+    border: 2px solid var(--surface);
+    box-shadow: var(--shadow-1);
+    pointer-events: none;
+  }
 }
 
 @layer app.pages {
@@ -306,18 +430,88 @@
   }
   .map-screen :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right) { top: var(--map-top-height, 0px); }
 
+  /* The 3D view (map-3d.js) covers the 2D map, which keeps its place underneath for the way
+     back. The switch sits above the locate button (in its place on a saved route's page);
+     Journey and Cesium's credits keep to the uncovered bottom left, as the attribution does. */
+  .map-3d { position: absolute; inset: 0; background: var(--bg-sunken); }
+  /* Hidden rather than removed, so it keeps its position; its attribution would show through. */
+  .map-screen[data-view="3d"] :is(.map-locate, .map-canvas, .maplibregl-ctrl) { visibility: hidden; }
+  .map-view-toggle {
+    position: absolute;
+    z-index: 1;
+    inset-inline-end: var(--map-gap);
+    inset-block-end: calc(var(--sheet-height, 0px) + var(--map-gap) + var(--control-h-lg) + var(--space-2));
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    transition: inset-block-end var(--dur-3) var(--ease-out);
+  }
+  .map-screen:not(:has(.map-locate)) .map-view-toggle { inset-block-end: calc(var(--sheet-height, 0px) + var(--map-gap)); }
+  .map-screen[data-view="3d"] .map-view-toggle { inset-block-end: calc(var(--sheet-height, 0px) + var(--map-3d-credit-h, 0px) + var(--map-gap)); }
+  .map-view-toggle .segmented { inline-size: auto; background: var(--surface); box-shadow: var(--shadow-2); }
+  .map-view-toggle .segmented > * { min-inline-size: var(--tap); }
+  .map-view-toggle .segmented > [aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+  .map-view-toggle .segmented > [aria-busy="true"] { cursor: progress; }
+  .map-view-note { box-shadow: var(--shadow-1); white-space: nowrap; }
+
+  .map-3d-ui { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  .map-3d-ui > * { pointer-events: auto; }
+  .map-3d-terrain {
+    position: absolute;
+    inset-inline-start: var(--map-gap);
+    inset-block-start: calc(var(--map-top-height, 8rem) + var(--map-gap));
+    box-shadow: var(--shadow-1);
+  }
+  .map-3d-bar {
+    position: absolute;
+    inset-inline-start: var(--map-gap);
+    inset-block-end: calc(var(--sheet-height, 0px) + var(--map-3d-credit-h, 0px) + var(--map-gap));
+    transition: inset-block-end var(--dur-3) var(--ease-out);
+  }
+  .map-3d-button { min-block-size: var(--tap); background: var(--surface); box-shadow: var(--shadow-2); }
+  /* Cesium's logo, "Upgrade for commercial use" and "Data attribution": ion's terms want them
+     prominent, so they have the bottom line of the 3D view to themselves, never hidden, shrunk
+     or covered. map-3d.js keeps --map-3d-credit-h at this strip's height, and Journey and the
+     2D / 3D switch sit above it (it wraps to a second line only if Cesium adds credits).
+     Cesium's own CSS takes its credit box out of flow, which squeezed it into a one-word
+     column; here it flows in the strip. The ion logo is white, drawn for dark ground, so the
+     strip is dark in both themes. */
+  .map-3d-credits {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: var(--sheet-height, 0px);
+    inline-size: max-content;
+    max-inline-size: 100%;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--ink-0);
+    background: color-mix(in oklab, var(--ink-950) 82%, transparent);
+    border-start-end-radius: var(--r-sm);
+    transition: inset-block-end var(--dur-3) var(--ease-out);
+  }
+  .map-3d-credits:empty { display: none; }
+  .map-3d-credits .cesium-widget-credits { position: static; display: inline; padding: 0; font-size: inherit; color: inherit; text-shadow: none; }
+  .map-3d-credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .map-3d-credits .cesium-credit-expand-link { cursor: pointer; white-space: nowrap; }
+
   /* This screen is used from a driver's seat: every control is at least the 44px target
      tall, not just its hit area. */
   .map-screen .segmented > *,
   .map-screen .chip { min-block-size: var(--tap); }
 
-  @media (min-width: 64rem) {
+  /* A short, wide screen (a phone on its side, a folded Fold's cover screen) gets the column
+     too, at most half the width: over and under the map, the panel and the sheet would leave
+     a strip of it. MapLayout in map-core.js matches the same query. */
+  @media (min-width: 64rem), (orientation: landscape) and (max-height: 540px) {
     .map-screen {
+      --map-panel-w: 26rem;
       display: grid;
-      grid-template-columns: 26rem 1fr;
+      grid-template-columns: var(--map-panel-w) 1fr;
       grid-template-rows: auto 1fr;
     }
-    .map-canvas { position: relative; grid-column: 2; grid-row: 1 / -1; }
+    /* Scoped to the map screen: the driving view's map is a .map-canvas too, and must stay full screen. */
+    .map-screen .map-canvas { position: relative; grid-column: 2; grid-row: 1 / -1; }
     .map-top {
       position: relative;
       grid-column: 1;
@@ -345,8 +539,755 @@
     .map-sheet-toggle { display: none; }
     .map-sheet-handle .sheet-header { padding-block-start: var(--space-4); }
     .map-locate { inset-block-end: var(--map-gap); }
-    .map-fallback { inset-inline-start: calc(26rem + var(--map-gap)); inset-block-start: var(--map-gap); }
+    .map-screen .map-fallback { inset-inline-start: calc(var(--map-panel-w) + var(--map-gap)); inset-block-start: var(--map-gap); }
+    .map-screen .map-3d { position: relative; grid-column: 2; grid-row: 1 / -1; }
+    .map-view-toggle { inset-block-end: calc(var(--map-gap) + var(--control-h-lg) + var(--space-2)); }
+    .map-screen:not(:has(.map-locate)) .map-view-toggle { inset-block-end: var(--map-gap); }
+    .map-screen[data-view="3d"] .map-view-toggle { inset-block-end: calc(var(--map-3d-credit-h, 0px) + var(--map-gap)); }
+    .map-3d-terrain { inset-inline-start: calc(var(--map-panel-w) + var(--map-gap)); inset-block-start: var(--map-gap); }
+    .map-3d-bar { inset-inline-start: calc(var(--map-panel-w) + var(--map-gap)); inset-block-end: calc(var(--map-3d-credit-h, 0px) + var(--map-gap)); }
+    .map-3d-credits { inset-inline-start: var(--map-panel-w); inset-block-end: 0; max-inline-size: calc(100% - var(--map-panel-w)); }
     .map-screen :is(.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right) { bottom: 0; }
     .map-screen :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right) { top: 0; }
   }
+  @media (orientation: landscape) and (max-height: 540px) {
+    .map-screen { --map-panel-w: min(50%, 26rem); }
+  }
+
+  /* The driving view (/navigate/{id}): the map fills the screen, the next maneuver in a large
+     banner over its top and the trip figures and main buttons in a bar over its bottom.
+     Everything a driver touches is at least --nav-tap (56px) square. navigate.js keeps
+     --nav-top (where the banner ends) and --nav-bottom-h current, so the controls between
+     never sit under either. On auto theme at night, navigate.js sets data-theme="dark" here. */
+  .nav-screen {
+    --nav-gap: var(--space-3);
+    --nav-tap: 56px;
+    /* The speed display's height (its sign may run a little taller). */
+    --nav-speed-h: 3rem;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background: var(--bg-sunken);
+    color: var(--text);
+  }
+  .nav-screen .nav-control { min-block-size: var(--nav-tap); min-inline-size: var(--nav-tap); }
+
+  .nav-banner {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 3;
+    margin: max(var(--nav-gap), env(safe-area-inset-top)) var(--nav-gap) 0;
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-3);
+  }
+  .nav-banner-main { display: flex; align-items: center; gap: var(--space-3); }
+  .nav-arrow-box { position: relative; flex: none; inline-size: 4.5rem; block-size: 4.5rem; color: var(--brand); }
+  .nav-arrow { display: block; inline-size: 100%; block-size: 100%; }
+  .nav-exit-count {
+    position: absolute;
+    inset: auto -0.25rem -0.25rem auto;
+    min-inline-size: 1.6rem;
+    padding: 0 var(--space-1);
+    border-radius: var(--r-full);
+    background: var(--brand);
+    color: var(--text-on-brand);
+    font-weight: 700;
+    text-align: center;
+  }
+  .nav-banner-text { min-inline-size: 0; }
+  .nav-distance { font-size: clamp(2.25rem, 11vw, 3.25rem); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+  .nav-street {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: var(--text-xl);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .nav-then {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--line);
+    font-size: var(--text-md);
+    font-weight: 600;
+  }
+  .nav-then-arrow { flex: none; inline-size: 1.75rem; block-size: 1.75rem; color: var(--text-muted); }
+  .nav-gps-lost { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); }
+  .nav-screen[data-gps="lost"] :is(.nav-banner-main, .nav-then, .nav-stats) { opacity: 0.45; }
+
+  .nav-bottom {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 3;
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--nav-gap) calc(var(--nav-gap) + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-start-start-radius: var(--r-lg);
+    border-start-end-radius: var(--r-lg);
+    box-shadow: var(--shadow-4);
+  }
+  .nav-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; text-align: center; }
+  .nav-stats dt { font-size: var(--text-xs); color: var(--text-muted); }
+  .nav-stats dd { margin: 0; font-size: var(--text-xl); font-weight: 700; }
+  .nav-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+  .nav-actions .btn { justify-content: center; }
+  .nav-actions [aria-pressed="true"] .when-unmuted,
+  .nav-actions [aria-pressed="false"] .when-muted { display: none; }
+
+  /* The column of extra controls between the banner and the bottom bar. When they don't fit
+     (a short window, an unfolded screen, large text), they wrap into another column to the
+     left rather than running under the bottom bar, so the last one (the theme toggle) is
+     always on screen. The space kept free at the bottom is the Recenter button's. navigate.js
+     publishes the rail's width (--nav-side-w) so messages stay clear of a second column. */
+  .nav-side {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: calc(var(--nav-top, 9rem) + var(--nav-gap));
+    inset-inline-end: var(--nav-gap);
+    display: flex;
+    flex-direction: column;
+    flex-wrap: wrap-reverse;
+    align-content: flex-start;
+    gap: var(--space-2);
+    max-block-size: max(
+      var(--nav-tap),
+      calc(100% - var(--nav-top, 9rem) - var(--nav-bottom-h, 9rem) - var(--nav-tap) - var(--nav-gap) * 3)
+    );
+  }
+  /* Too little room under the banner for even one row and Recenter (big text on a small screen:
+     navigate.js sets data-rail="tight"): the controls become a row just above the bottom bar,
+     over the banner's lower edge if they must, and above Recenter when it shows. */
+  .nav-screen[data-rail="tight"] .nav-side {
+    z-index: 4;
+    inset-block-start: auto;
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-gap));
+    flex-direction: row-reverse;
+    flex-wrap: wrap-reverse;
+    max-block-size: none;
+    max-inline-size: calc(100% - var(--nav-gap) * 2);
+  }
+  .nav-screen[data-rail="tight"]:has(.nav-recenter:not([hidden])) .nav-side {
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-tap) + var(--nav-gap) * 2);
+  }
+  /* Messages then sit just above that row, growing upward over the banner's lower edge as far as
+     they need: never under the controls, never squeezed to nothing. */
+  .nav-screen[data-rail="tight"] .nav-messages {
+    z-index: 4;
+    inset-block-start: auto;
+    inset-inline-end: var(--nav-gap);
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-side-h, var(--nav-tap)) + var(--nav-gap) * 2);
+    max-block-size: calc(100% - var(--nav-bottom-h, 9rem) - var(--nav-side-h, var(--nav-tap)) - var(--nav-gap) * 3 - env(safe-area-inset-top));
+    overflow-y: auto;
+  }
+  .nav-side .nav-control { background: var(--surface); box-shadow: var(--shadow-2); }
+  .nav-side [aria-pressed="true"] { background: var(--brand); color: var(--text-on-brand); }
+  .nav-clearance-icon { color: var(--warn-700); }
+  /* Locked while moving (navigate.js): flat and faint, so they don't look tappable. A tap on
+     one says why. */
+  .nav-screen[data-locked="true"] .nav-side .nav-control[disabled] {
+    opacity: 0.4;
+    box-shadow: inset 0 0 0 1px var(--line);
+    filter: none;
+  }
+
+  .nav-recenter {
+    position: absolute;
+    z-index: 2;
+    inset-inline-end: var(--nav-gap);
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-gap));
+    min-block-size: var(--nav-tap);
+    box-shadow: var(--shadow-3);
+  }
+
+  /* The speed display (navigate.js): the posted limit as a sign, when it's known, and the car's
+     speed beside it, red at 3 mph (5 km/h) over. Bottom left, above the trip bar and above the
+     map's credits button, which keeps the corner (34px: MapLibre's button and its margin).
+     Nothing here is a control, so taps reach the map. */
+  .nav-speed {
+    position: absolute;
+    z-index: 2;
+    inset-inline-start: max(var(--nav-gap), env(safe-area-inset-left));
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-gap) + 34px);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    pointer-events: none;
+    line-height: 1;
+  }
+  .nav-speed-sign,
+  .nav-speed-now {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    min-block-size: var(--nav-speed-h);
+    margin: 0;
+    box-shadow: var(--shadow-3);
+  }
+  /* A US sign: black on white, a white rim outside its black border, whatever the theme. */
+  .nav-speed-sign {
+    min-inline-size: 2.6rem;
+    padding: var(--space-1);
+    background: var(--ink-0);
+    color: var(--ink-950);
+    border: 2px solid var(--ink-950);
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 2px var(--ink-0), var(--shadow-3);
+  }
+  .nav-speed-sign-label {
+    inline-size: min-content;
+    font-size: max(0.5rem, 9px);
+    font-weight: 700;
+    line-height: 1.05;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .nav-speed-sign-value { font-size: 1.4rem; font-weight: 800; }
+  /* Where limits are in km/h, the sign is a number in a red ring. */
+  .nav-speed[data-units="metric"] .nav-speed-sign {
+    inline-size: var(--nav-speed-h);
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0.3rem solid var(--bad-600);
+    border-radius: var(--r-full);
+    box-shadow: var(--shadow-3);
+  }
+  .nav-speed[data-units="metric"] .nav-speed-sign-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nav-speed-now {
+    inline-size: var(--nav-speed-h);
+    aspect-ratio: 1;
+    background: var(--surface);
+    color: var(--text);
+    border-radius: var(--r-full);
+  }
+  .nav-speed-now-value { font-size: 1.3rem; font-weight: 800; }
+  .nav-speed-now-unit { font-size: max(0.55rem, 9px); font-weight: 600; color: var(--text-muted); }
+  .nav-speed[data-over="true"] .nav-speed-now { background: var(--bad-600); color: var(--ink-0); }
+  .nav-speed[data-over="true"] .nav-speed-now-unit { color: inherit; }
+  /* With the controls in a row above the trip bar, the display goes above them. */
+  .nav-screen[data-rail="tight"] .nav-speed {
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-side-h, var(--nav-tap)) + var(--nav-gap) * 2);
+  }
+  .nav-screen[data-rail="tight"]:has(.nav-recenter:not([hidden])) .nav-speed {
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-side-h, var(--nav-tap)) + var(--nav-tap) + var(--nav-gap) * 3);
+  }
+
+  .nav-messages {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: calc(var(--nav-top, 9rem) + var(--nav-gap));
+    inset-inline: var(--nav-gap) calc(var(--nav-side-w, var(--nav-tap)) + var(--nav-gap) * 2);
+  }
+  /* What the microphone heard: large, mid-screen, a few seconds (navigate.js, listening.js). */
+  .nav-heard {
+    position: absolute;
+    z-index: 5;
+    inset-block-start: 40%;
+    inset-inline: var(--nav-gap);
+    margin-inline: auto;
+    max-inline-size: 32rem;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-3);
+    text-align: center;
+    pointer-events: none;
+  }
+  .nav-heard-text, .rb-heard-text { font-size: var(--text-2xl); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .rb-heard { text-align: center; }
+  .rb-heard-note { color: var(--warn-700); font-weight: 600; }
+  .nav-heard-note { margin-block-start: var(--space-1); color: var(--warn-700); font-weight: 600; }
+  /* A fun fact as it is said: under the banner, never in the way of the controls. */
+  .nav-fact {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: calc(var(--nav-top, 9rem) + var(--nav-gap));
+    inset-inline: var(--nav-gap) calc(var(--nav-side-w, var(--nav-tap)) + var(--nav-gap) * 2);
+    max-inline-size: 28rem;
+    box-shadow: var(--shadow-2);
+    pointer-events: none;
+  }
+  .nav-messages > .alert { box-shadow: var(--shadow-3); }
+
+  .nav-fallback { inset-block-start: calc(var(--nav-top, 9rem) + var(--nav-gap)); }
+
+  .nav-sim {
+    position: absolute;
+    z-index: 2;
+    inset-inline-start: var(--nav-gap);
+    inset-block-end: calc(var(--nav-bottom-h, 9rem) + var(--nav-gap));
+    max-inline-size: 15rem;
+    padding: var(--space-2) var(--space-3);
+    box-shadow: var(--shadow-3);
+  }
+  .nav-sim summary { min-block-size: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+  .nav-sim .segmented > * { min-block-size: var(--tap); }
+
+  .nav-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    align-items: end;
+    justify-items: center;
+    padding: var(--nav-gap) var(--nav-gap) calc(var(--nav-gap) + env(safe-area-inset-bottom));
+    background: color-mix(in oklab, var(--ink-950) 35%, transparent);
+    overflow-y: auto;
+  }
+  .nav-card { inline-size: min(100%, 30rem); }
+  .nav-facts { display: grid; gap: var(--space-2); margin: 0; }
+  .nav-facts > div { display: grid; grid-template-columns: 5rem 1fr; gap: var(--space-2); }
+  .nav-facts dt { color: var(--text-muted); }
+  .nav-facts dd { margin: 0; font-weight: 600; }
+  .nav-go { min-block-size: 4rem; font-size: var(--text-xl); }
+
+  /* The vehicle on the map (vehicle-icon.js createPuck): its icon, lying flat on the map and
+     turned to the heading by MapLibre, over a soft halo as wide as the GPS accuracy
+     (navigate.js sets --halo in px; it shows once it is wider than the icon). Bigger vehicles
+     get a bigger icon. A poor fix fades it; lost GPS turns it grey with a pulsing ring. */
+  /* No position here: MapLibre places markers absolutely, and that also holds the halo. */
+  .nav-puck {
+    --puck: 3rem;
+    inline-size: var(--puck);
+    block-size: var(--puck);
+    will-change: transform;
+  }
+  .nav-puck[data-type="rv"],
+  .nav-puck[data-type="truck"] { --puck: 3.5rem; }
+  .nav-puck[data-type="truck_trailer"] { --puck: 3.9rem; }
+  .nav-puck[data-type="motorcycle"] { --puck: 2.6rem; }
+  .nav-puck-icon { position: relative; inline-size: 100%; block-size: 100%; }
+  .nav-puck-halo {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: var(--halo, 0px);
+    block-size: var(--halo, 0px);
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--brand) 18%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--brand) 45%, transparent);
+    pointer-events: none;
+  }
+  .nav-puck[data-poor] .nav-puck-icon { opacity: 0.55; }
+  .nav-puck[data-gps="lost"] .nav-puck-icon { filter: grayscale(1); opacity: 0.6; }
+  .nav-puck[data-gps="lost"] .nav-puck-halo {
+    inline-size: max(var(--halo, 0px), calc(var(--puck) * 1.8));
+    block-size: max(var(--halo, 0px), calc(var(--puck) * 1.8));
+    background: color-mix(in oklab, var(--ink-500) 16%, transparent);
+    box-shadow: inset 0 0 0 2px var(--ink-500);
+    animation: nav-gps-lost 1.6s ease-in-out infinite;
+  }
+  @keyframes nav-gps-lost { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .nav-puck[data-gps="lost"] .nav-puck-halo { animation: none; } }
+
+  /* Up Next (navigate.js renderUpNext): the next three Look Ahead items under the maneuver, as
+     icon, distance and a word or three, large enough to read at a glance. Read-only. Ask sits at
+     its end: the one control here, and it works while moving. */
+  .nav-upnext-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+  .nav-upnext-row:not(:has(> :not([hidden]))) { display: none; }
+  .nav-upnext {
+    display: grid;
+    flex: 1 1 auto;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .nav-upnext-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    min-block-size: 2.25rem;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--r-md);
+    background: var(--bg-sunken);
+    font-size: var(--text-lg);
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .nav-upnext-icon { flex: none; font-size: 1.25em; }
+  .nav-upnext-text { min-inline-size: 0; }
+  .nav-upnext-item[data-severity="warning"] { background: var(--bad-100); color: var(--bad-700); box-shadow: inset 0 0 0 2px var(--bad-600); }
+  .nav-upnext-item[data-severity="notice"] { background: var(--warn-100); color: var(--warn-700); box-shadow: inset 0 0 0 1.5px var(--warn-500); }
+  .nav-ask {
+    flex: none;
+    flex-direction: column;
+    gap: 0;
+    min-inline-size: 3.75rem;
+    min-block-size: 4.25rem;
+    padding-inline: var(--space-2);
+    border-radius: var(--r-lg);
+    font-size: var(--text-sm);
+    font-weight: 700;
+  }
+  .nav-ask .icon { inline-size: 1.5rem; block-size: 1.5rem; }
+  .nav-ask[aria-pressed="true"] { background: var(--bad-600); border-color: var(--bad-600); color: var(--ink-0); }
+  .nav-ask[aria-pressed="true"] .icon { animation: rb-pulse 1.2s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .nav-ask[aria-pressed="true"] .icon { animation: none; } }
+
+  /* Vehicle icons (views/partials/vehicle-icons.php): the paint and outline for each color a
+     user can pick (Keel\App\Models\VehicleIcon::COLORS). Theme-independent paints; "brand"
+     follows the theme. vehicle-icon.js reads these for the 3D view's image too. */
+  .vehicle-icon-sprite { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; }
+  .vehicle-icon { --vi-body: var(--brand); --vi-edge: #ffffff; display: block; overflow: visible; }
+  .vehicle-icon[data-color="red"] { --vi-body: #d6453d; }
+  .vehicle-icon[data-color="orange"] { --vi-body: #e8772e; }
+  .vehicle-icon[data-color="yellow"] { --vi-body: #f0bd2c; }
+  .vehicle-icon[data-color="green"] { --vi-body: #2e9d5b; }
+  .vehicle-icon[data-color="blue"] { --vi-body: #2d6cdf; }
+  .vehicle-icon[data-color="white"] { --vi-body: #f6f7f9; --vi-edge: #2b3138; }
+  .vehicle-icon[data-color="graphite"] { --vi-body: #3a4049; }
+
+  /* The vehicle list's tile, and the color picker on the vehicle form. */
+  .vehicle-tile .vehicle-icon { inline-size: 80%; block-size: 80%; margin: auto; }
+  .vehicle-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: var(--space-2); }
+  .vehicle-color {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    min-block-size: var(--tap);
+    padding: var(--space-2);
+    border-radius: var(--r-md);
+    background: var(--bg-sunken);
+    box-shadow: inset 0 0 0 1px var(--line);
+    cursor: pointer;
+    text-align: center;
+  }
+  .vehicle-color input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .vehicle-color .vehicle-icon { inline-size: 2.75rem; block-size: 2.75rem; }
+  .vehicle-color-name { font-size: var(--text-sm); font-weight: 600; }
+  .vehicle-color:has(input:checked) { background: var(--surface); box-shadow: inset 0 0 0 2px var(--brand); }
+  .vehicle-color:has(input:focus-visible) { outline: 2px solid var(--focus, var(--brand)); outline-offset: 2px; }
+  .vehicle-spoken { margin-block-start: var(--space-4); }
+
+  .nav-steps .list-row { gap: var(--space-3); }
+  .nav-step-arrow { flex: none; inline-size: 1.75rem; block-size: 1.75rem; color: var(--brand); }
+
+  .nav-screen .maplibregl-ctrl-bottom-left,
+  .nav-screen .maplibregl-ctrl-bottom-right { bottom: var(--nav-bottom-h, 0px); }
+
+  /* Road Battle's panel (views/battle/_panel.php): the scores big enough to read at a glance,
+     whether Waypoint is listening, and the question in small text (it is spoken). On the
+     driving view it sits at the top of the bottom bar, so the layout sync accounts for it.
+     Rows are sized to their content: in the bottom bar the panel has a max height and scrolls,
+     and auto rows would shrink there until the header overlapped the scores. */
+  .rb-panel { display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-2); padding: var(--space-3); min-inline-size: 0; }
+  .rb-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-block-size: 2.25rem; }
+  .rb-round { font-size: var(--text-md); }
+  .rb-listening {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-block-size: 2rem;
+    padding-inline: var(--space-2);
+    border-radius: var(--r-full);
+    background: var(--bad-100);
+    color: var(--bad-700);
+    font-size: var(--text-sm);
+    font-weight: 650;
+  }
+  .rb-listening[data-mode="commands"] { background: var(--bg-sunken); color: var(--text-muted); }
+  .rb-listening .icon { animation: rb-pulse 1.2s ease-in-out infinite; }
+  @keyframes rb-pulse { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .rb-listening .icon { animation: none; } }
+  .rb-pause { margin-inline-start: auto; }
+
+  .rb-scores {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rb-score {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--bg-sunken);
+  }
+  .rb-score-name { flex: 1 1 auto; min-inline-size: 0; font-weight: 600; }
+  .rb-score-points { font-size: var(--text-2xl); font-weight: 800; line-height: 1; }
+  .rb-streak { align-self: center; }
+  .rb-score[data-leader] .rb-score-points { color: var(--brand); }
+  .rb-score[data-state="winner"] { background: var(--good-100); box-shadow: inset 0 0 0 2px var(--good-600); }
+  .rb-score[data-state="target"] { background: var(--warn-100); box-shadow: inset 0 0 0 2px var(--warn-500); }
+  .rb-score[data-state="out"] { opacity: 0.5; }
+  .rb-question { color: var(--text-muted); }
+  .rb-message { font-weight: 600; }
+  .rb-typed { display: grid; gap: var(--space-1); }
+  .rb-typed .input-group { min-inline-size: 0; }
+  .rb-typed .input { min-inline-size: 0; }
+
+  /* /admin/trivia: a question's answer, other answers and fact, label above value on a phone. */
+  .rb-review-facts { display: grid; gap: var(--space-2); margin: 0; }
+  .rb-review-facts dt { font-size: var(--text-xs); color: var(--text-muted); }
+  .rb-review-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* The standalone screen has room, and no driver: the question reads at normal size. */
+  .rb-game .rb-question { font-size: var(--text-lg); color: var(--text); }
+
+  /* In the driving view: inside the bottom bar, flat, scrollable if a long list of players
+     would push the trip figures off a short screen. */
+  .nav-bottom .rb-panel {
+    padding: 0 0 var(--space-2);
+    border: 0;
+    border-block-end: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    max-block-size: 45dvh;
+    overflow-y: auto;
+  }
+
+  /* A short, wide screen: a phone on its side in a dash mount, or a folded Fold's cover screen
+     (about 850 x 390 with large text). Laid out like the clearest car navigation: a compact
+     maneuver card at the top left (white on brand: the arrow with the distance under it, the
+     street beside it, "Then" as a tab below, Look Ahead's chip as its own pill), a compact trip
+     card at the bottom left (the time left large, distance and arrival small, End, Mute and
+     Overview as round buttons), and the other controls as round buttons down the right edge.
+     Everything else is map, including between the two cards; navigate.js reads --nav-layout
+     and puts the car in the open part. Each round button keeps a full --nav-tap touch target
+     and draws a smaller circle inside it, so the six controls fit in one column. */
+  @media (orientation: landscape) and (max-height: 540px) {
+    .nav-screen {
+      --nav-layout: wide;
+      --nav-gap: var(--space-2);
+      --nav-panel-w: min(44%, 26rem);
+      --nav-left: max(var(--nav-gap), env(safe-area-inset-left));
+    }
+
+    /* The maneuver card and what hangs under it. */
+    .nav-banner {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      inset-inline-end: auto;
+      inline-size: var(--nav-panel-w);
+      margin-inline-start: var(--nav-left);
+      padding: 0;
+      background: none;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    .nav-banner-main {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "arrow street" "distance street";
+      align-items: center;
+      column-gap: var(--space-3);
+      inline-size: 100%;
+      padding: var(--space-2) var(--space-3);
+      background: var(--brand-700);
+      color: var(--ink-0);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-3);
+    }
+    .nav-banner-text { display: contents; }
+    .nav-arrow-box { grid-area: arrow; justify-self: center; inline-size: 2.5rem; block-size: 2.5rem; color: var(--ink-0); }
+    .nav-exit-count { background: var(--ink-0); color: var(--brand-700); }
+    .nav-distance {
+      grid-area: distance;
+      justify-self: center;
+      font-size: var(--text-md);
+      font-weight: 700;
+      letter-spacing: 0;
+      white-space: nowrap;
+    }
+    .nav-street {
+      grid-area: street;
+      font-size: var(--text-lg);
+      font-weight: 700;
+      line-height: 1.15;
+    }
+    .nav-then {
+      max-inline-size: calc(100% - var(--space-6));
+      margin: 0 0 0 var(--space-3);
+      padding: var(--space-1) var(--space-3);
+      border: 0;
+      background: var(--brand-900);
+      color: var(--ink-0);
+      border-end-start-radius: var(--r-md);
+      border-end-end-radius: var(--r-md);
+      box-shadow: var(--shadow-2);
+      font-size: var(--text-sm);
+    }
+    .nav-then-arrow { inline-size: 1.25rem; block-size: 1.25rem; color: inherit; }
+    /* Up Next under the "Then" tab, as its own pills, and Ask round at its end. */
+    .nav-upnext-row { inline-size: 100%; margin-block-start: var(--space-2); }
+    .nav-upnext { gap: var(--space-1); }
+    .nav-upnext-item {
+      min-block-size: 1.9rem;
+      padding: 0 var(--space-2);
+      background: var(--surface);
+      font-size: var(--text-sm);
+      box-shadow: var(--shadow-2);
+    }
+    .nav-ask {
+      inline-size: var(--nav-tap);
+      block-size: var(--nav-tap);
+      min-inline-size: var(--nav-tap);
+      padding: 0;
+      border: var(--space-1) solid transparent;
+      background-color: var(--surface);
+      background-clip: padding-box;
+      box-shadow: inset 0 0 0 1px var(--line);
+      filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3));
+    }
+    .nav-ask [data-ask-label] {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .nav-ask[aria-pressed="true"] { background-color: var(--bad-600); box-shadow: none; }
+    .nav-gps-lost {
+      margin-block-start: var(--space-2);
+      padding: var(--space-1) var(--space-3);
+      background: var(--surface);
+      border-radius: var(--r-full);
+      box-shadow: var(--shadow-2);
+      font-size: var(--text-sm);
+    }
+
+    /* The trip card: a sheet at the bottom of the left column. */
+    .nav-bottom {
+      inset: auto auto 0 var(--nav-left);
+      inline-size: var(--nav-panel-w);
+      grid-template-columns: var(--nav-tap) minmax(0, 1fr) var(--nav-tap) var(--nav-tap);
+      grid-template-areas: "battle battle battle battle" "end stats mute overview";
+      align-items: center;
+      column-gap: var(--space-1);
+      padding: var(--space-2) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
+    }
+    .nav-bottom .rb-panel { grid-area: battle; max-block-size: 30dvh; }
+    .nav-actions { display: contents; }
+    .nav-bottom [data-end-open] { grid-area: end; }
+    .nav-bottom [data-mute] { grid-area: mute; }
+    .nav-bottom [data-overview] { grid-area: overview; }
+    .nav-actions .nav-action-label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .nav-stats {
+      grid-area: stats;
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas: "left left" "distance arrive";
+      column-gap: var(--space-1);
+      min-inline-size: 0;
+      text-align: center;
+    }
+    .nav-stats > div:nth-child(1) { grid-area: arrive; justify-self: start; }
+    .nav-stats > div:nth-child(2) { grid-area: left; }
+    .nav-stats > div:nth-child(3) { grid-area: distance; justify-self: end; }
+    .nav-stats dt {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .nav-stats dd { font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+    .nav-stats > div:nth-child(2) dd { font-size: var(--text-lg); font-weight: 800; color: var(--text); line-height: 1.15; }
+    .nav-stats > div:nth-child(1) dd::before { content: "· "; }
+
+    /* Round buttons: a full touch target, a smaller circle drawn inside it (a transparent border
+       around a clipped background; Deck's own ::before is the button's touch area, left alone). */
+    :is(.nav-side, .nav-bottom) .nav-control {
+      inline-size: var(--nav-tap);
+      block-size: var(--nav-tap);
+      min-inline-size: var(--nav-tap);
+      padding: 0;
+      border: var(--space-1) solid transparent;
+      border-radius: var(--r-full);
+      background-color: var(--surface);
+      background-clip: padding-box;
+      box-shadow: inset 0 0 0 1px var(--line);
+      color: var(--text);
+    }
+    .nav-side .nav-control { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3)); }
+    :is(.nav-side, .nav-bottom) [aria-pressed="true"] { background-color: var(--brand); box-shadow: none; color: var(--text-on-brand); }
+    .nav-bottom [data-end-open] { color: var(--bad-600); }
+    .nav-side .nav-clearance-icon { color: var(--warn-700); }
+
+    /* The other controls: one column down the right edge. */
+    .nav-side {
+      inset-block-start: max(var(--nav-gap), env(safe-area-inset-top));
+      inset-inline-end: max(var(--space-1), env(safe-area-inset-right));
+      gap: 0;
+      max-block-size: calc(100% - var(--nav-gap) - max(var(--nav-gap), env(safe-area-inset-top)));
+    }
+
+    /* Messages, Recenter and the simulator use the map between the left column and the controls. */
+    .nav-messages {
+      inset-block-start: max(var(--nav-gap), env(safe-area-inset-top));
+      inset-inline-start: calc(var(--nav-panel-w) + var(--nav-left) + var(--nav-gap));
+      max-block-size: calc(100% - var(--nav-gap) * 2 - env(safe-area-inset-top));
+      overflow-y: auto;
+    }
+    .nav-recenter {
+      inset-inline-end: auto;
+      inset-inline-start: calc(var(--nav-panel-w) + var(--nav-left) + var(--nav-gap));
+      inset-block-end: max(var(--nav-gap), env(safe-area-inset-bottom));
+    }
+    .nav-fallback { inset-block-start: max(var(--nav-gap), env(safe-area-inset-top)); inset-inline-start: calc(var(--nav-panel-w) + var(--nav-left) + var(--nav-gap)); }
+    .nav-sim {
+      inset-inline-start: calc(var(--nav-panel-w) + var(--nav-left) + var(--nav-gap));
+      inset-block-end: calc(max(var(--nav-gap), env(safe-area-inset-bottom)) + var(--nav-tap) + var(--nav-gap));
+    }
+    /* The speed display takes the map's bottom left corner, beside the trip card, and what
+       would sit there moves up over it. */
+    .nav-speed {
+      inset-inline-start: calc(var(--nav-panel-w) + var(--nav-left) + var(--nav-gap));
+      inset-block-end: max(var(--nav-gap), env(safe-area-inset-bottom));
+    }
+    .nav-screen:has(.nav-speed:not([hidden])) .nav-recenter {
+      inset-block-end: calc(max(var(--nav-gap), env(safe-area-inset-bottom)) + var(--nav-speed-h) + var(--nav-gap) * 2);
+    }
+    .nav-screen:has(.nav-speed:not([hidden])) .nav-sim {
+      inset-block-end: calc(max(var(--nav-gap), env(safe-area-inset-bottom)) + var(--nav-speed-h) + var(--nav-tap) + var(--nav-gap) * 3);
+    }
+    .nav-screen .maplibregl-ctrl-bottom-left { bottom: var(--nav-bottom-h, 0px); }
+    .nav-screen .maplibregl-ctrl-bottom-right { bottom: 0; }
+  }
+}
+
+@layer app.overrides {
+  /* The hidden attribute always hides. app.base's [hidden] beats Deck, but a display set in a
+     later app layer (.nav-overlay { display: grid }, say) beat it, and a "hidden" overlay
+     stayed on screen. This is the last layer, so nothing overrides it. */
+  [hidden] { display: none; }
 }

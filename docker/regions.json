@@ -1,0 +1,45 @@
+{
+  "_comment": [
+    "The areas Waypoint's development data can cover. DEV_REGIONS in .env picks some of them",
+    "(us, or utah,new-mexico); scripts/build_regions.php builds routing, place search, map tiles",
+    "and the places table for exactly those. Add a state here once (docker/README.md, 'Add a state').",
+    "bbox: min_lon,min_lat,max_lon,max_lat, for place search. outline: the state's border, a",
+    "little outside it, for map tiles (a ring of lon,lat; first point repeated last).",
+    "us: the whole country, Geofabrik's us-latest extract (lower 48, Alaska, Hawaii). It has no",
+    "bbox (place search takes all of the USA Photon dump) and its tiles are cut to poly_url, the",
+    "boundary Geofabrik cut the extract with, so map tiles cover exactly what routing does.",
+    "connectors: a strip of a neighbouring state cut out for routes between two listed states that",
+    "share no road. Utah and New Mexico meet only at the Four Corners point, so every road between",
+    "them runs through Colorado or Arizona. A connector is added whenever all its 'joins' are listed."
+  ],
+  "regions": {
+    "us": {
+      "name": "the United States",
+      "pbf_url": "https://download.geofabrik.de/north-america/us-latest.osm.pbf",
+      "poly_url": "https://download.geofabrik.de/north-america/us/us.poly"
+    },
+    "utah": {
+      "name": "Utah",
+      "pbf_url": "https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf",
+      "bbox": [-114.06, 36.99, -109.03, 42.01],
+      "outline": [[-114.07, 36.98], [-109.02, 36.98], [-109.02, 41.02], [-111.03, 41.02], [-111.03, 42.02], [-114.07, 42.02], [-114.07, 36.98]]
+    },
+    "new-mexico": {
+      "name": "New Mexico",
+      "pbf_url": "https://download.geofabrik.de/north-america/us/new-mexico-latest.osm.pbf",
+      "bbox": [-109.06, 31.32, -102.98, 37.01],
+      "outline": [[-109.07, 37.02], [-102.98, 37.02], [-102.98, 31.98], [-106.62, 31.98], [-106.52, 31.76], [-108.22, 31.76], [-108.22, 31.31], [-109.07, 31.31], [-109.07, 37.02]]
+    }
+  },
+  "connectors": {
+    "four-corners": {
+      "name": "Four Corners (parts of Colorado and Arizona)",
+      "joins": ["utah", "new-mexico"],
+      "bbox": [-110.0, 36.6, -108.2, 38.0],
+      "from": {
+        "colorado": "https://download.geofabrik.de/north-america/us/colorado-latest.osm.pbf",
+        "arizona": "https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf"
+      }
+    }
+  }
+}

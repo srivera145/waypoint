@@ -1,5 +1,6 @@
 <?php
 use EchoDial\Deck\Deck;
+use Keel\App\Models\SavedRoute;
 use Keel\App\Models\VehicleType;
 use Keel\App\Services\Routing\RouteExplainer;
 use Keel\App\Services\Units;
@@ -42,10 +43,16 @@ if ($vehicle !== null) {
     $vehicleLine = (string) $vehicle['name'] . (isset($vehicle['height_m']) ? ' (' . Units::formatLength($vehicle['height_m'], $unitSystem) . ' high)' : '');
 }
 
+// A route saved from the user's own location starts again from where they are now
+// (from=current, as the map screen writes it), so that old position never goes into a URL.
+$fromDevice = SavedRoute::startsFromDevice($route);
+$originLabel = $fromDevice ? 'Your location' : (string) ($origin['label'] ?? '');
 $point = static fn (array $place): string => sprintf('%.6f,%.6f', (float) $place['lat'], (float) $place['lng']);
-$planAgain = $origin !== null && $destination !== null
-    ? '/map?' . http_build_query(['from' => $point($origin), 'from_label' => $origin['label'] ?? '', 'to' => $point($destination), 'to_label' => $destination['label'] ?? ''])
-    : '/map';
+$planAgain = match (true) {
+    $origin === null || $destination === null => '/map',
+    $fromDevice => '/map?' . http_build_query(['to' => $point($destination), 'to_label' => $destination['label'] ?? '', 'from' => 'current']),
+    default => '/map?' . http_build_query(['from' => $point($origin), 'from_label' => $origin['label'] ?? '', 'to' => $point($destination), 'to_label' => $destination['label'] ?? '']),
+};
 
 $routeData = [
     'polyline' => (string) $route['polyline'],
@@ -53,13 +60,14 @@ $routeData = [
     'origin' => $origin !== null ? ['lat' => (float) $origin['lat'], 'lng' => (float) $origin['lng']] : null,
     'destination' => $destination !== null ? ['lat' => (float) $destination['lat'], 'lng' => (float) $destination['lng']] : null,
     'profile' => $hasElevation ? ($elevation['profile'] ?? []) : [],
+    'units' => $unitSystem,
 ];
 ?>
 <!DOCTYPE html>
 <html <?= Deck::htmlAttributes(lang: 'en') ?> <?= Deck::theme(mode: Theme::serverPreference()) ?>>
 <head>
 <?php require __DIR__ . '/../partials/head.php'; ?>
-<?php require __DIR__ . '/../partials/map-assets.php'; ?>
+<?php $map3d = true; require __DIR__ . '/../partials/map-assets.php'; ?>
 <script type="module" src="<?= htmlspecialchars($publicAsset('/js/saved-route.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 </head>
 <body>
@@ -68,8 +76,11 @@ $routeData = [
         data-saved-route
         data-tiles-url="<?= htmlspecialchars((string) $tilesUrl, ENT_QUOTES, 'UTF-8') ?>"
         data-route="<?= htmlspecialchars((string) json_encode($routeData, JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>"
+        data-drive="<?= (int) ($activeDriveId ?? 0) ?: '' ?>"
+        data-vehicle="<?= htmlspecialchars((string) json_encode($vehicleIcon ?? null, JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>"
     >
         <div class="map-canvas" data-map role="region" aria-label="Map of this route"></div>
+        <?php require __DIR__ . '/../partials/map-3d.php'; ?>
 
         <div class="map-fallback" data-map-fallback hidden>
             <div class="alert alert-warn">
@@ -103,7 +114,7 @@ $routeData = [
                     <div class="stack stack-0 grow">
                         <h1 id="route-name" class="sheet-title"><?= htmlspecialchars((string) $route['name']) ?></h1>
                         <?php if ($origin !== null && $destination !== null): ?>
-                        <p class="text-sm text-muted">From <?= htmlspecialchars((string) $origin['label']) ?> to <?= htmlspecialchars((string) $destination['label']) ?></p>
+                        <p class="text-sm text-muted">From <?= htmlspecialchars($originLabel) ?> to <?= htmlspecialchars((string) $destination['label']) ?></p>
                         <?php endif; ?>
                     </div>
                     <button type="button" class="btn btn-icon btn-ghost map-sheet-toggle" aria-expanded="false" aria-controls="saved-route-body" aria-label="Show more of the route panel" data-sheet-toggle>
@@ -190,7 +201,23 @@ $routeData = [
                     <?php endif; ?>
                 </figure>
 
-                <a class="btn btn-primary btn-lg btn-block" href="<?= htmlspecialchars($planAgain, ENT_QUOTES, 'UTF-8') ?>"><?= Deck::icon('refresh') ?> Plan this trip again</a>
+                <div class="stack stack-2" data-start-saved="<?= $routeId ?>"<?= $fromDevice ? ' data-start-from-device' : '' ?>>
+                    <?php if ($fromDevice): ?>
+                    <p class="text-sm text-muted">Saved from your location, so Start plans it again from where you are now, with the same vehicle.</p>
+                    <?php endif; ?>
+                    <div class="cluster cluster-tight map-start-row">
+                        <button type="button" class="btn btn-primary btn-lg grow" data-start>
+                            <?= Deck::icon('arrow-right') ?>
+                            <span data-start-label>Start</span>
+                        </button>
+                        <?php if ($simulationAllowed ?? false): ?>
+                        <button type="button" class="btn btn-lg btn-ghost" data-simulate title="Development only: drive this route with a pretend GPS">Simulate</button>
+                        <?php endif; ?>
+                    </div>
+                    <div data-start-message></div>
+                </div>
+
+                <a class="btn btn-lg btn-block" href="<?= htmlspecialchars($planAgain, ENT_QUOTES, 'UTF-8') ?>"><?= Deck::icon('refresh') ?> Plan this trip again</a>
 
                 <form method="POST" action="/routes/<?= $routeId ?>/rename" class="stack stack-2" id="rename">
                     <?= Csrf::field() ?>

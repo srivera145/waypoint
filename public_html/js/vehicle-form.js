@@ -60,6 +60,12 @@
 	};
 
 	typeSelect.addEventListener('change', () => {
+		// The color swatches show the chosen type's own icon.
+		const icon = types[typeSelect.value]?.icon;
+		if (icon) {
+			form.querySelectorAll('[data-icon-preview] use').forEach((use) => use.setAttribute('href', `#${icon}`));
+		}
+
 		const previous = types[currentType];
 		const type = types[typeSelect.value];
 		currentType = typeSelect.value;

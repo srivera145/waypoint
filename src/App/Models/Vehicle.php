@@ -12,7 +12,7 @@ use Keel\Core\Database;
 class Vehicle
 {
     private const WRITABLE = [
-        'name', 'type', 'length_m', 'width_m', 'height_m', 'weight_kg',
+        'name', 'type', 'icon_color', 'length_m', 'width_m', 'height_m', 'weight_kg',
         'axle_count', 'axle_load_kg', 'has_trailer', 'trailer_length_m', 'trailer_weight_kg',
     ];
 
@@ -166,6 +166,7 @@ class Vehicle
         }
 
         $values['has_trailer'] = (int) (bool) ($values['has_trailer'] ?? 0);
+        $values['icon_color'] = VehicleIcon::color($values['icon_color']);
 
         return $values;
     }

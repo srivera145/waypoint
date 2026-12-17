@@ -4,6 +4,8 @@ namespace Keel\App\Controllers;
 
 use Keel\App\Models\User;
 use Keel\App\Models\Vehicle;
+use Keel\App\Services\LookAhead\LookAheadProviders;
+use Keel\App\Services\LookAhead\LookAheadService;
 use Keel\App\Services\Routing\RoutePlanner;
 use Keel\App\Services\Routing\RoutingException;
 use Keel\App\Services\Units;
@@ -20,8 +22,9 @@ class RouteController extends Controller
      * POST /api/routes
      *   {"origin": {"lat": 40.76, "lng": -111.89}, "destination": {"lat": 40.65, "lng": -111.50}, "vehicle_id": 3}
      *
-     * vehicle_id is optional and defaults to the active vehicle. Answers with up to three labelled
-     * options, or an error: 422 for bad input or no route, 404 for a vehicle that is not theirs,
+     * vehicle_id is optional and defaults to the active vehicle; destination.label, optional,
+     * names the last Look Ahead item. Answers with up to three labelled options, each with its
+     * look_ahead (items, weather and traffic summaries, notes), or an error: 422 for bad input or no route, 404 for a vehicle that is not theirs,
      * 429 over the per-user limit, 503 when routing is down.
      */
     public function store(Request $request): never
@@ -72,6 +75,25 @@ class RouteController extends Controller
         } catch (RoutingException $exception) {
             $this->json(['error' => $exception->getMessage(), 'reason' => $exception->reason], $exception->httpStatus());
         }
+
+        // Look Ahead for each option: weather, traffic, places and fuel gaps on its first 100
+        // miles. It has its own time budget and never fails the plan: a provider that is down
+        // costs its items and adds a note.
+        $destinationLabel = $request->input('destination')['label'] ?? null;
+        $destinationLabel = is_string($destinationLabel) && trim($destinationLabel) !== '' ? mb_substr(trim($destinationLabel), 0, 200) : 'Destination';
+
+        try {
+            $payload = (new LookAheadService(overnight: LookAheadProviders::overnight(), restAreas: LookAheadProviders::restAreas()))->forPlan($payload, $userId, $destinationLabel);
+        } catch (\Throwable $exception) {
+            error_log('[Keel] Look Ahead for a plan failed: ' . $exception->getMessage());
+        }
+
+        // The map compares routes; it never reads turn-by-turn steps. Navigation gets them from
+        // the server's own copy (POST /api/navigation/start).
+        foreach ($payload['options'] as &$option) {
+            unset($option['maneuvers']);
+        }
+        unset($option);
 
         $this->json($payload);
     }

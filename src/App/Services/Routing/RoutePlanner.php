@@ -20,6 +20,12 @@ class RoutePlanner
 {
     public const CLEARANCE_NOTICE = 'Clearance data comes from OpenStreetMap and may be incomplete. Watch posted clearances.';
 
+    /**
+     * Part of every cache key. Raise it when what is cached changes shape, so entries written
+     * before the change (version 1 had no maneuvers) are never read back.
+     */
+    private const CACHE_VERSION = 2;
+
     private RoutingProvider $provider;
 
     /** @throws RoutingException when no provider is configured */
@@ -32,13 +38,15 @@ class RoutePlanner
      * @param array{lat: float, lng: float} $origin
      * @param array{lat: float, lng: float} $destination
      * @param array $vehicle a vehicles row the user owns
+     * @param ?array $preferences route_preferences fields to plan with; the vehicle's effective
+     *                            preferences when null (every caller but a saved route's fresh start)
      * @return array the response body for POST /api/routes
      * @throws RoutingException when the engine is down or there is no route; never a stand-in route
      */
-    public function plan(int $userId, array $origin, array $destination, array $vehicle, string $unitSystem): array
+    public function plan(int $userId, array $origin, array $destination, array $vehicle, string $unitSystem, ?array $preferences = null): array
     {
-        $preferences = RoutePreference::effectiveForVehicle((int) $vehicle['id'], $userId);
-        $request = RouteRequest::forVehicle($origin, $destination, $vehicle, $preferences);
+        $preferences ??= RoutePreference::effectiveForVehicle((int) $vehicle['id'], $userId);
+        $request = RouteRequest::forVehicle($origin, $destination, $vehicle, $preferences, $unitSystem);
         [$candidates, $cached] = $this->candidates($userId, $request);
 
         $options = (new RouteRanker())->rank($candidates, $preferences, $request->vehicleType);
@@ -83,10 +91,51 @@ class RoutePlanner
         return 0;
     }
 
+    /**
+     * One route for a vehicle already under way, to the same destination with the same vehicle
+     * and preferences as the drive it belongs to. No alternates, no elevation, no cache: the
+     * driver needs it now, and it is never asked for twice from the same spot.
+     *
+     * If no road nearby points along $heading (a car park, a stop at a junction), it is asked
+     * again without the heading rather than failing.
+     *
+     * @param array{lat: float, lng: float} $position
+     * @param array{lat: float, lng: float} $destination
+     * @param array $preferences the preferences the drive started with
+     * @return array{route: RouteResult, notices: list<string>}
+     * @throws RoutingException
+     */
+    public function reroute(array $position, ?float $heading, array $destination, array $vehicle, array $preferences, string $unitSystem): array
+    {
+        $request = RouteRequest::forVehicle($position, $destination, $vehicle, $preferences, $unitSystem)
+            ->rerouteFrom((float) $position['lat'], (float) $position['lng'], $heading);
+
+        try {
+            $routes = $this->provider->route($request);
+        } catch (RoutingException $exception) {
+            if ($heading === null || $exception->reason !== RoutingException::NO_ROUTE) {
+                throw $exception;
+            }
+
+            $routes = $this->provider->route($request->rerouteFrom($request->originLat, $request->originLng, null));
+        }
+
+        $passable = array_values(array_filter($routes, static fn (RouteResult $route): bool => $route->violations === []));
+
+        if ($passable === []) {
+            throw RoutingException::noRoute('Every route found breaks a restriction for this vehicle.');
+        }
+
+        return [
+            'route' => $passable[0],
+            'notices' => VehicleType::isLarge($request->vehicleType) ? [self::CLEARANCE_NOTICE] : [],
+        ];
+    }
+
     /** @return array{0: list<array{route: RouteResult, elevation: array}>, 1: bool} candidates, and whether they came from the cache */
     private function candidates(int $userId, RouteRequest $request): array
     {
-        $key = hash('sha256', $this->provider->name() . '|' . $request->fingerprint());
+        $key = hash('sha256', self::CACHE_VERSION . '|' . $this->provider->name() . '|' . $request->fingerprint());
         $cached = RouteCache::get($userId, $key);
 
         if ($cached !== null && isset($cached['candidates']) && is_array($cached['candidates'])) {
@@ -154,6 +203,8 @@ class RoutePlanner
             ],
             'polyline' => $route->polyline,
             'polyline_precision' => Polyline::PRECISION,
+            // For navigation and saved routes; POST /api/routes leaves them out of its answer.
+            'maneuvers' => array_map(static fn (Maneuver $maneuver): array => $maneuver->toArray(), $route->maneuvers),
             'elevation' => $elevation,
             'ranking' => ['grade_penalty_s' => $option['grade_penalty_s'], 'score_s' => $option['score_s']],
             'warnings' => array_column($explanation['warnings'], 'text'),

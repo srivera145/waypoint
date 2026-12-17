@@ -8,6 +8,14 @@ namespace Keel\App\Services\Maps;
  *   /map?q=Park+City                              opens with that search typed in
  *   /map?to=40.6461,-111.498&to_label=Park+City   opens routing there from the user's location
  *   ...&from=40.7608,-111.891&from_label=SLC      ...or from a chosen starting point
+ *   ...&from=current                              ...or explicitly from the device's location
+ *
+ * The device's location is never written into the URL, where it would sit in the address bar
+ * and the browser's history: map.js writes from=current and locates the device again when the
+ * page opens. Here from=current, like no from at all, gives no starting point. Picked places
+ * (search results, a saved route's ends) do travel as coordinates, except the start of a
+ * route saved from the user's location (saved_routes.origin_source = 'device'), whose
+ * "Plan this trip again" link uses from=current too.
  *
  * Other screens send the user back to it (after switching vehicle, say) with the trip intact,
  * so a return path is accepted only when it is this screen's.

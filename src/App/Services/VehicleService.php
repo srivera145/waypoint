@@ -3,6 +3,7 @@
 namespace Keel\App\Services;
 
 use Keel\App\Models\Vehicle;
+use Keel\App\Models\VehicleIcon;
 use Keel\App\Models\VehicleType;
 use Keel\Core\Activity;
 use Keel\Core\Database;
@@ -67,7 +68,13 @@ class VehicleService
             default => false,
         };
 
-        $attributes = ['name' => $name, 'type' => $type, 'has_trailer' => $hasTrailer ? 1 : 0];
+        $color = $old['icon_color'] === '' ? VehicleIcon::DEFAULT_COLOR : $old['icon_color'];
+        if (!VehicleIcon::isColor($color)) {
+            $errors['icon_color'] = 'Choose one of the colors shown.';
+            $color = VehicleIcon::DEFAULT_COLOR;
+        }
+
+        $attributes = ['name' => $name, 'type' => $type, 'icon_color' => $color, 'has_trailer' => $hasTrailer ? 1 : 0];
 
         foreach (VehicleType::FIELDS as $column => $field) {
             $attributes[$column] = null;
@@ -206,6 +213,7 @@ class VehicleService
         $values = [
             'name' => (string) $vehicle['name'],
             'type' => (string) $vehicle['type'],
+            'icon_color' => VehicleIcon::color($vehicle['icon_color'] ?? null),
             'has_trailer' => (int) $vehicle['has_trailer'] === 1 ? '1' : '',
         ];
 
@@ -223,6 +231,7 @@ class VehicleService
         $values = [
             'name' => '',
             'type' => $type,
+            'icon_color' => VehicleIcon::DEFAULT_COLOR,
             'has_trailer' => VehicleType::trailerMode($type) === VehicleType::TRAILER_REQUIRED ? '1' : '',
         ];
 
@@ -245,9 +254,10 @@ class VehicleService
         foreach (VehicleType::all() as $type => $definition) {
             $types[$type] = [
                 'label' => $definition['label'],
+                'icon' => VehicleIcon::symbol($type),
                 'fields' => array_map(static fn (string $column): string => VehicleType::FIELDS[$column]['input'], VehicleType::fields($type)),
                 'trailer' => VehicleType::trailerMode($type),
-                'defaults' => array_diff_key($this->defaultFormValues($type, $unitSystem), ['name' => true, 'type' => true, 'has_trailer' => true]),
+                'defaults' => array_diff_key($this->defaultFormValues($type, $unitSystem), ['name' => true, 'type' => true, 'icon_color' => true, 'has_trailer' => true]),
             ];
         }
 
@@ -337,7 +347,7 @@ class VehicleService
     {
         $old = [];
 
-        foreach (['name', 'type', 'has_trailer'] as $key) {
+        foreach (['name', 'type', 'icon_color', 'has_trailer'] as $key) {
             $old[$key] = trim((string) ($input[$key] ?? ''));
         }
 

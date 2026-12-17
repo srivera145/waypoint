@@ -5,11 +5,15 @@ namespace Keel\App\Services\Routing;
 use Keel\App\Models\RoutePreference;
 use Keel\App\Models\Vehicle;
 use Keel\App\Models\VehicleType;
+use Keel\App\Services\Units;
 
 /**
  * What to route, in provider-neutral terms: two points, the vehicle's size in metric, and the
  * preferences that change how the engine picks roads. Preferences that only change how the
  * results are ranked (max_grade_pct) stay out, so they never split the cache.
+ *
+ * The unit system and language decide how the turn-by-turn instructions are worded ("Continue
+ * for 2 miles."), so they are part of the request and of its fingerprint.
  */
 readonly class RouteRequest
 {
@@ -33,6 +37,14 @@ readonly class RouteRequest
         public bool $avoidMountains = false,
         public string $personality = RoutePreference::DEFAULT_PERSONALITY,
         public int $alternates = 2,
+        public string $unitSystem = Units::IMPERIAL,
+        /** BCP 47, for the written and spoken instructions. */
+        public string $language = 'en-US',
+        /**
+         * Which way the vehicle is already moving, in degrees clockwise from north. Given when
+         * rerouting a moving vehicle, so the new route does not begin with a U-turn.
+         */
+        public ?float $originHeading = null,
     ) {
     }
 
@@ -42,8 +54,9 @@ readonly class RouteRequest
      * @param array $vehicle a vehicles row
      * @param array $preferences a route_preferences row, or RoutePreference::DEFAULTS
      */
-    public static function forVehicle(array $origin, array $destination, array $vehicle, array $preferences): self
+    public static function forVehicle(array $origin, array $destination, array $vehicle, array $preferences, string $unitSystem = Units::IMPERIAL): self
     {
+        $unitSystem = Units::normalizeSystem($unitSystem);
         $type = (string) $vehicle['type'];
         $hasTrailer = (int) ($vehicle['has_trailer'] ?? 0) === 1;
 
@@ -71,7 +84,21 @@ readonly class RouteRequest
             avoidFerries: (int) ($preferences['avoid_ferries'] ?? 0) === 1,
             avoidMountains: (int) ($preferences['avoid_mountains'] ?? 0) === 1,
             personality: (string) ($preferences['personality'] ?? RoutePreference::DEFAULT_PERSONALITY),
+            unitSystem: $unitSystem,
+            language: Units::directionsLanguage($unitSystem),
         );
+    }
+
+    /** The same trip from somewhere else: one route, no alternates, leaving along $heading if known. */
+    public function rerouteFrom(float $lat, float $lng, ?float $heading): self
+    {
+        $values = get_object_vars($this);
+        $values['originLat'] = $lat;
+        $values['originLng'] = $lng;
+        $values['originHeading'] = $heading;
+        $values['alternates'] = 0;
+
+        return new self(...$values);
     }
 
     /** Identical requests have identical fingerprints; any changed field changes it. */

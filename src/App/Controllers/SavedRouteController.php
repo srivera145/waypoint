@@ -2,9 +2,11 @@
 
 namespace Keel\App\Controllers;
 
+use Keel\App\Models\NavigationSession;
 use Keel\App\Models\SavedRoute;
 use Keel\App\Models\User;
 use Keel\App\Models\Vehicle;
+use Keel\App\Models\VehicleIcon;
 use Keel\App\Services\Maps\MapTiles;
 use Keel\App\Services\Routing\RouteRanker;
 use Keel\App\Services\Routing\RoutingException;
@@ -57,7 +59,11 @@ class SavedRouteController extends Controller
      * POST /api/saved-routes, session JSON with X-CSRF-Token:
      *   {"origin": {"lat": 40.76, "lng": -111.89, "label": "Salt Lake City"},
      *    "destination": {"lat": 40.65, "lng": -111.50, "label": "Park City"},
-     *    "vehicle_id": 3, "label": "vehicle_friendly", "polyline": "...", "name": "optional"}
+     *    "vehicle_id": 3, "label": "vehicle_friendly", "polyline": "...", "name": "optional",
+     *    "origin_source": "place"}
+     *
+     * origin_source is "device" when the start was the user's own location ("Locate me" /
+     * "Your location"), and "place" (the default) for a picked place.
      *
      * 201 with the new id; 409 when the route planned again no longer matches the one shown;
      * otherwise the same errors as POST /api/routes.
@@ -97,6 +103,11 @@ class SavedRouteController extends Controller
             $errors['name'] = 'Keep the name to ' . SavedRouteService::NAME_MAX . ' characters or fewer.';
         }
 
+        $originSource = $request->input('origin_source') ?? SavedRoute::ORIGIN_PLACE;
+        if (!in_array($originSource, SavedRoute::ORIGIN_SOURCES, true)) {
+            $errors['origin_source'] = 'origin_source must be one of: ' . implode(', ', SavedRoute::ORIGIN_SOURCES) . '.';
+        }
+
         if ($errors !== []) {
             $this->json(['error' => 'Check the route to save.', 'errors' => $errors], 422);
         }
@@ -110,7 +121,7 @@ class SavedRouteController extends Controller
         $unitSystem = Units::normalizeSystem(User::find($userId)['unit_system'] ?? null);
 
         try {
-            $result = (new SavedRouteService())->save($userId, $origin, $destination, $vehicle, $unitSystem, $label, $polyline, $name);
+            $result = (new SavedRouteService())->save($userId, $origin, $destination, $vehicle, $unitSystem, $label, $polyline, $name, $originSource);
         } catch (RoutingException $exception) {
             $this->json(['error' => $exception->getMessage(), 'reason' => $exception->reason], $exception->httpStatus());
         }
@@ -180,6 +191,13 @@ class SavedRouteController extends Controller
             'nameValue' => $nameValue,
             'nameError' => $nameError,
             'status' => $status,
+            'simulationAllowed' => NavigationController::simulationAllowed(),
+            'activeDriveId' => NavigationSession::activeIdForUser((int) $user['id']),
+            // The 3D view's vehicle icon: the route's vehicle as it is now.
+            'vehicleIcon' => ($vehicle = Vehicle::findForUser((int) $route['vehicle_id'], (int) $user['id'])) === null ? null : [
+                'icon' => VehicleIcon::symbol((string) $vehicle['type']),
+                'icon_color' => VehicleIcon::color($vehicle['icon_color'] ?? null),
+            ],
         ]);
     }
 

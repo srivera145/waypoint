@@ -13,7 +13,8 @@ class MagicLinkService
     private const RATE_LIMIT_WINDOW_MINUTES = 15;
     private const RATE_LIMIT_MAX = 5;
 
-    public function sendLink(string $email): array
+    /** $remember: the sign-in the link makes keeps the user signed in (it travels in the link). */
+    public function sendLink(string $email, bool $remember = false): array
     {
         $user = $this->findOrCreateUser($email);
 
@@ -30,7 +31,7 @@ class MagicLinkService
         );
         $stmt->execute([$user['id'], self::TOKEN_TYPE, $hash, $expiresAt]);
 
-        $url = rtrim(Env::get('APP_URL'), '/') . '/auth/magic?token=' . $rawToken . '&email=' . urlencode($email);
+        $url = rtrim(Env::get('APP_URL'), '/') . '/auth/magic?token=' . $rawToken . '&email=' . urlencode($email) . ($remember ? '&remember=1' : '');
 
         $sent = Mailer::send(
             $email,

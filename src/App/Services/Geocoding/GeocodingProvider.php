@@ -28,4 +28,14 @@ interface GeocodingProvider
      * @throws GeocodingException when the engine is unreachable or answers with something unreadable
      */
     public function reverse(float $lat, float $lng): PlaceResult;
+
+    /**
+     * reverse() for many points at once (a route sampled every kilometre), keyed like
+     * $points; null for a point the engine gave no answer for.
+     *
+     * @param array<string|int, array{0: float, 1: float}> $points [lat, lng]
+     * @return array<string|int, ?PlaceResult>
+     * @throws GeocodingException when the engine is unreachable for every point
+     */
+    public function reverseMany(array $points): array;
 }

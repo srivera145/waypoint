@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS fact_plays;
+DROP TABLE IF EXISTS fact_flags;

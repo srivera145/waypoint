@@ -1,5 +1,6 @@
 <?php
 use EchoDial\Deck\Deck;
+use Keel\App\Models\VehicleIcon;
 use Keel\App\Models\VehicleType;
 use Keel\App\Services\Units;
 use Keel\Core\Csrf;
@@ -27,6 +28,8 @@ $applies = VehicleType::fields($selectedType, $hasTrailer);
 $hasDimensions = VehicleType::fields($selectedType) !== [];
 $nameError = $errors['name'] ?? null;
 $typeError = $errors['type'] ?? null;
+$colorError = $errors['icon_color'] ?? null;
+$selectedColor = VehicleIcon::color($values['icon_color'] ?? null);
 ?>
 <!DOCTYPE html>
 <html <?= Deck::htmlAttributes(lang: 'en') ?> <?= Deck::theme(mode: Theme::serverPreference()) ?>>
@@ -35,6 +38,7 @@ $typeError = $errors['type'] ?? null;
 <script src="<?= htmlspecialchars($publicAsset('/js/vehicle-form.js'), ENT_QUOTES, 'UTF-8') ?>" defer></script>
 </head>
 <body>
+    <?php require __DIR__ . '/../partials/vehicle-icons.php'; ?>
     <span id="top" tabindex="-1"></span>
 
     <main class="container app-page stack stack-6">
@@ -86,6 +90,23 @@ $typeError = $errors['type'] ?? null;
                         <p class="error" id="vehicle-type-error"><?= Deck::icon('alert-circle-sm', 'icon icon-sm') ?> <?= htmlspecialchars($typeError) ?></p>
                         <?php endif; ?>
                     </div>
+
+                    <fieldset class="fieldset<?= $colorError !== null ? ' is-invalid' : '' ?>">
+                        <legend>Map icon color</legend>
+                        <p class="help" id="vehicle-color-help">How your vehicle looks on the map while you drive.</p>
+                        <div class="vehicle-colors" role="radiogroup" aria-describedby="vehicle-color-help">
+                            <?php foreach (VehicleIcon::COLORS as $color => $label): ?>
+                            <label class="vehicle-color">
+                                <input type="radio" name="icon_color" value="<?= $color ?>"<?= $color === $selectedColor ? ' checked' : '' ?>>
+                                <svg class="vehicle-icon" viewBox="0 0 48 48" data-color="<?= $color ?>" data-icon-preview aria-hidden="true" focusable="false"><use href="#<?= VehicleIcon::symbol($selectedType) ?>"></use></svg>
+                                <span class="vehicle-color-name"><?= htmlspecialchars($label) ?></span>
+                            </label>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php if ($colorError !== null): ?>
+                        <p class="error"><?= Deck::icon('alert-circle-sm', 'icon icon-sm') ?> <?= htmlspecialchars($colorError) ?></p>
+                        <?php endif; ?>
+                    </fieldset>
 
                     <p class="text-sm text-muted" data-no-dimensions<?= $hasDimensions ? ' hidden' : '' ?>>Bike and walking routes don't need any dimensions.</p>
 

@@ -21,6 +21,9 @@ class VehicleController extends Controller
         'updated' => 'Vehicle saved.',
         'deleted' => 'Vehicle deleted.',
         'activated' => 'Active vehicle changed.',
+        'spoken' => 'Spoken alerts saved.',
+        'facts' => 'Fun facts setting saved.',
+        'listening' => 'Listening window saved.',
     ];
 
     private const ERROR_MESSAGES = [
@@ -36,6 +39,10 @@ class VehicleController extends Controller
             'title' => 'Your vehicles',
             'vehicles' => Vehicle::forUser((int) $user['id']),
             'unitSystem' => Units::normalizeSystem($user['unit_system'] ?? null),
+            'spokenAlerts' => (int) ($user['spoken_alerts'] ?? 1) === 1,
+            'spokenCategories' => User::spokenCategories($user),
+            'funFacts' => User::funFacts($user),
+            'listenSeconds' => BattleController::listenSeconds((int) $user['id']),
             'status' => self::STATUS_MESSAGES[(string) $request->input('status', '')] ?? null,
             'error' => self::ERROR_MESSAGES[(string) $request->input('error', '')] ?? null,
             // Opened from the map's vehicle chip: switching sends them back to the same trip.

@@ -4,22 +4,50 @@ namespace Keel\App\Services;
 
 use Keel\Core\Env;
 
+/**
+ * Claude through the Messages API.
+ *
+ * Options every method takes:
+ *   model      overrides ANTHROPIC_MODEL for this call
+ *   maxTokens  the response ceiling (on current models thinking counts toward it)
+ *   system     a system prompt
+ *   effort     low, medium, high, xhigh or max (output_config.effort)
+ *   timeout    seconds before giving up, fractions allowed (default 30)
+ *   fallbacks  true: on a safety refusal the API runs the request again on a fallback model
+ *              it picks (server-side fallbacks, beta header server-side-fallback-2026-07-01)
+ */
 class AiService
 {
     private const API_URL = 'https://api.anthropic.com/v1/messages';
+    private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+    private const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+    /** The model that answered the last call (a fallback model, after a refusal). */
+    private ?string $lastModel = null;
+
+    /** The usage block of the last successful call (input_tokens, output_tokens, ...). */
+    private ?array $lastUsage = null;
 
     public function complete(string $prompt, array $options = []): string
     {
-        $response = $this->request([
-            'model' => $this->model(),
-            'max_tokens' => $this->maxTokens($options),
-            'messages' => [[
-                'role' => 'user',
-                'content' => $prompt,
-            ]],
-        ]);
+        $payload = $this->payload([['role' => 'user', 'content' => $prompt]], $options);
 
-        return $this->extractText($response);
+        return $this->extractText($this->request($payload, $options));
+    }
+
+    /**
+     * Text that is JSON matching $schema, through structured outputs (output_config.format).
+     * The schema guarantees the shape, not the content: callers still validate what they use.
+     *
+     * @param array $schema a JSON Schema object; every object in it needs additionalProperties: false
+     * @throws \RuntimeException on a failed request or a refusal
+     */
+    public function completeStructured(string $prompt, array $schema, array $options = []): string
+    {
+        $payload = $this->payload([['role' => 'user', 'content' => $prompt]], $options);
+        $payload['output_config']['format'] = ['type' => 'json_schema', 'schema' => $schema];
+
+        return $this->extractText($this->request($payload, $options));
     }
 
     public function completeWithImage(string $prompt, string $imagePath, array $options = []): string
@@ -38,29 +66,25 @@ class AiService
             throw new \RuntimeException('Failed to read image file.');
         }
 
-        $response = $this->request([
-            'model' => $this->model(),
-            'max_tokens' => $this->maxTokens($options),
-            'messages' => [[
-                'role' => 'user',
-                'content' => [
-                    [
-                        'type' => 'image',
-                        'source' => [
-                            'type' => 'base64',
-                            'media_type' => $mimeType,
-                            'data' => base64_encode($contents),
-                        ],
-                    ],
-                    [
-                        'type' => 'text',
-                        'text' => $prompt,
+        $payload = $this->payload([[
+            'role' => 'user',
+            'content' => [
+                [
+                    'type' => 'image',
+                    'source' => [
+                        'type' => 'base64',
+                        'media_type' => $mimeType,
+                        'data' => base64_encode($contents),
                     ],
                 ],
-            ]],
-        ]);
+                [
+                    'type' => 'text',
+                    'text' => $prompt,
+                ],
+            ],
+        ]], $options);
 
-        return $this->extractText($response);
+        return $this->extractText($this->request($payload, $options));
     }
 
     public function completeJson(string $prompt, array $options = []): array
@@ -76,7 +100,43 @@ class AiService
         return $decoded;
     }
 
-    private function request(array $payload): array
+    /** The model id the API reported for the last successful call. */
+    public function lastModel(): ?string
+    {
+        return $this->lastModel;
+    }
+
+    /** Token counts the API reported for the last successful call, as it sent them. */
+    public function lastUsage(): ?array
+    {
+        return $this->lastUsage;
+    }
+
+    private function payload(array $messages, array $options): array
+    {
+        $model = trim((string) ($options['model'] ?? ''));
+        $payload = [
+            'model' => $model !== '' ? $model : $this->model(),
+            'max_tokens' => $this->maxTokens($options),
+            'messages' => $messages,
+        ];
+
+        if (($options['system'] ?? '') !== '') {
+            $payload['system'] = (string) $options['system'];
+        }
+
+        if (in_array($options['effort'] ?? null, self::EFFORTS, true)) {
+            $payload['output_config'] = ['effort' => $options['effort']];
+        }
+
+        if (!empty($options['fallbacks'])) {
+            $payload['fallbacks'] = 'default';
+        }
+
+        return $payload;
+    }
+
+    private function request(array $payload, array $options = []): array
     {
         $apiKey = trim((string) Env::get('ANTHROPIC_API_KEY', ''));
         if ($apiKey === '') {
@@ -88,17 +148,26 @@ class AiService
             throw new \RuntimeException('Failed to encode Anthropic request payload.');
         }
 
+        $headers = [
+            'Content-Type: application/json',
+            'x-api-key: ' . $apiKey,
+            'anthropic-version: 2023-06-01',
+        ];
+
+        if (isset($payload['fallbacks'])) {
+            $headers[] = 'anthropic-beta: ' . self::FALLBACK_BETA;
+        }
+
+        $timeoutMs = (int) round(1000 * max(0.5, (float) ($options['timeout'] ?? 30)));
+
         $handle = curl_init(self::API_URL);
         curl_setopt_array($handle, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/json',
-                'x-api-key: ' . $apiKey,
-                'anthropic-version: 2023-06-01',
-            ],
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POSTFIELDS => $body,
-            CURLOPT_TIMEOUT => 30,
+            CURLOPT_TIMEOUT_MS => $timeoutMs,
+            CURLOPT_CONNECTTIMEOUT_MS => min($timeoutMs, 5000),
         ]);
 
         $rawResponse = curl_exec($handle);
@@ -124,6 +193,14 @@ class AiService
         if (!is_array($decoded)) {
             throw new \RuntimeException('Anthropic returned an unreadable response.');
         }
+
+        if (($decoded['stop_reason'] ?? null) === 'refusal') {
+            $this->logFailure('Anthropic declined the request', ['category' => $decoded['stop_details']['category'] ?? null]);
+            throw new \RuntimeException('Anthropic declined the request.');
+        }
+
+        $this->lastModel = isset($decoded['model']) ? (string) $decoded['model'] : null;
+        $this->lastUsage = is_array($decoded['usage'] ?? null) ? $decoded['usage'] : null;
 
         return $decoded;
     }

@@ -4,6 +4,7 @@ namespace Keel\App\Controllers;
 
 use Keel\App\Services\Geocoding\GeocodingException;
 use Keel\App\Services\Geocoding\PlaceLookup;
+use Keel\App\Services\Maps\DevRegions;
 use Keel\Core\Auth;
 use Keel\Core\Controller;
 use Keel\Core\Env;
@@ -57,7 +58,10 @@ class PlaceController extends Controller
             $this->json(['error' => $exception->getMessage(), 'reason' => $exception->reason], $exception->httpStatus());
         }
 
-        $this->json(['query' => $query, 'provider' => $lookup->providerName(), 'cached' => $answer['cached'], 'results' => $answer['results']]);
+        // coverage: the states a development server has data for ("Utah and New Mexico"), so an
+        // empty list can say a real town elsewhere is outside it rather than misspelled. null
+        // when the data covers the country.
+        $this->json(['query' => $query, 'provider' => $lookup->providerName(), 'cached' => $answer['cached'], 'results' => $answer['results'], 'coverage' => DevRegions::coverage()]);
     }
 
     /** GET /api/places/reverse?lat=40.76&lng=-111.89 */

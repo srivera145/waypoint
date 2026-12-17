@@ -1,0 +1,3 @@
+# npm (android/.gitignore and android/app/.gitignore cover Gradle builds and the files
+# `npm run sync:*` writes into the Android project)
+node_modules/

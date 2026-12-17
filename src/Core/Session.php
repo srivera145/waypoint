@@ -62,6 +62,9 @@ class Session
     public static function destroy(): void
     {
         $_SESSION = [];
-        session_destroy();
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
+        }
     }
 }

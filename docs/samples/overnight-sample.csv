@@ -1,0 +1,5 @@
+name,brand,lat,lng,rv_hookups,hookup_types,sites,reservable,reservation_url,source,notes,last_verified
+Example RV Stop (sample data),,30.1000,-93.9000,yes,30A;50A;water,4,yes,https://example.test/reserve,Sample row: replace with a real source,Made-up place for trying the import,2026-12-15
+Example Overnight Lot (sample data),,30.2000,-93.5000,unknown,,,unknown,,Sample row: replace with a real source,"Made-up place, no hookups confirmed",
+Example bad row: latitude out of range,,130,-93.0,unknown,,,unknown,,Sample row,,
+Example bad row: types without hookups,,30.3,-92.9,unknown,50A,,unknown,,Sample row,,

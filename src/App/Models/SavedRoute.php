@@ -6,6 +6,14 @@ use Keel\Core\Database;
 
 class SavedRoute
 {
+    /** origin_source: the start was the user's own location ("Locate me" / "Your location"). */
+    public const ORIGIN_DEVICE = 'device';
+
+    /** origin_source: the start was a place the user picked (the default, and every older route). */
+    public const ORIGIN_PLACE = 'place';
+
+    public const ORIGIN_SOURCES = [self::ORIGIN_DEVICE, self::ORIGIN_PLACE];
+
     /** Lists leave out the polyline and JSON blobs; findForUser() returns the whole row. */
     private const LIST_COLUMNS = 'id, user_id, trip_id, vehicle_id, name, provider, distance_m, duration_s, created_at, updated_at';
 
@@ -48,13 +56,19 @@ class SavedRoute
     }
 
     /**
-     * request and summary are arrays, stored as JSON. Returns the new id, or null when the
-     * vehicle, or the trip if one is given, is not the user's.
+     * request and summary are arrays, stored as JSON; origin_source is one of ORIGIN_SOURCES
+     * (ORIGIN_PLACE when left out). Returns the new id, or null when the vehicle, or the trip
+     * if one is given, is not the user's.
      */
     public static function create(int $userId, array $attributes): ?int
     {
         $vehicleId = (int) ($attributes['vehicle_id'] ?? 0);
         $tripId = isset($attributes['trip_id']) ? (int) $attributes['trip_id'] : null;
+        $originSource = $attributes['origin_source'] ?? self::ORIGIN_PLACE;
+
+        if (!in_array($originSource, self::ORIGIN_SOURCES, true)) {
+            throw new \InvalidArgumentException('origin_source must be one of: ' . implode(', ', self::ORIGIN_SOURCES) . '.');
+        }
 
         if (Vehicle::findForUser($vehicleId, $userId) === null) {
             return null;
@@ -65,13 +79,14 @@ class SavedRoute
         }
 
         $statement = Database::connection()->prepare(
-            'INSERT INTO saved_routes (user_id, trip_id, vehicle_id, name, provider, request_json, summary_json, polyline, distance_m, duration_s)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO saved_routes (user_id, trip_id, vehicle_id, origin_source, name, provider, request_json, summary_json, polyline, distance_m, duration_s)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $statement->execute([
             $userId,
             $tripId,
             $vehicleId,
+            $originSource,
             (string) $attributes['name'],
             (string) $attributes['provider'],
             json_encode($attributes['request'] ?? [], JSON_THROW_ON_ERROR),
@@ -99,6 +114,12 @@ class SavedRoute
         $statement->execute([$id, $userId]);
 
         return $statement->rowCount() > 0;
+    }
+
+    /** Whether a saved_routes row's start was the user's own location. */
+    public static function startsFromDevice(array $route): bool
+    {
+        return ($route['origin_source'] ?? self::ORIGIN_PLACE) === self::ORIGIN_DEVICE;
     }
 
     public static function trip(array $route, int $userId): ?array

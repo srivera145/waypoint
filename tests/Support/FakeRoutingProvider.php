@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use Keel\App\Services\Routing\ElevationProfile;
+use Keel\App\Services\Routing\Maneuver;
 use Keel\App\Services\Routing\Polyline;
 use Keel\App\Services\Routing\RouteRequest;
 use Keel\App\Services\Routing\RouteResult;
@@ -21,6 +22,27 @@ class FakeRoutingProvider implements RoutingProvider
     public array $routeRequests = [];
 
     public int $elevationCalls = 0;
+
+    /** @var list<array{0: string, 1: string}> [polyline, vehicle type] per speedLimits() call */
+    public array $speedLimitRequests = [];
+
+    /** @var list<array{0: int, 1: int, 2: int}> what speedLimits() answers for every route */
+    public array $speedLimits = [];
+
+    public ?RoutingException $speedLimitFailure = null;
+
+    /**
+     * What accessPaths() answers for one request (null: no path), or null for no answer at all
+     * to any request. Tests set it; every request it saw is in $accessRequests.
+     *
+     * @var ?\Closure(array $request): ?array{length_m: float, points: list<array{0: float, 1: float}>}
+     */
+    public ?\Closure $accessAnswer = null;
+
+    /** @var list<array> */
+    public array $accessRequests = [];
+
+    public ?RoutingException $accessFailure = null;
 
     /** @var array<string, ElevationProfile> polyline => profile */
     private array $profiles = [];
@@ -43,7 +65,11 @@ class FakeRoutingProvider implements RoutingProvider
     {
         $index = count($this->routes);
         $polyline = Polyline::encode([[40.76 + $index * 0.001, -111.89], [40.65, -111.50 - $index * 0.001]]);
-        $route = new RouteResult($polyline, $distanceM, $durationS, ...$flags);
+        $maneuvers = [
+            new Maneuver('start', 'Drive east on Route ' . ($index + 1) . '.', null, 'Drive east on Route ' . ($index + 1) . '.', 'Continue for 33 miles.', ['Route ' . ($index + 1)], $distanceM, $durationS, 0, 1),
+            new Maneuver('destination', 'You have arrived at your destination.', 'You will arrive at your destination.', 'You have arrived at your destination.', null, [], 0.0, 0.0, 1, 1),
+        ];
+        $route = new RouteResult($polyline, $distanceM, $durationS, ...($flags + ['maneuvers' => $maneuvers]));
 
         $samples = [];
         for ($distance = 0.0; $distance <= $distanceM; $distance += 50.0) {
@@ -86,5 +112,32 @@ class FakeRoutingProvider implements RoutingProvider
         }
 
         return $this->profiles[$polyline] ?? throw RoutingException::unavailable();
+    }
+
+    public function speedLimits(string $polyline, string $vehicleType): array
+    {
+        $this->speedLimitRequests[] = [$polyline, $vehicleType];
+
+        if ($this->speedLimitFailure !== null) {
+            throw $this->speedLimitFailure;
+        }
+
+        return $this->speedLimits;
+    }
+
+    public function accessPaths(array $requests): array
+    {
+        if ($this->accessFailure !== null) {
+            throw $this->accessFailure;
+        }
+
+        $answers = [];
+
+        foreach ($requests as $key => $request) {
+            $this->accessRequests[] = $request;
+            $answers[$key] = $this->accessAnswer !== null ? ($this->accessAnswer)($request) : null;
+        }
+
+        return $answers;
     }
 }

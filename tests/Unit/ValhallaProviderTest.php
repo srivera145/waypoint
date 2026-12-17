@@ -49,9 +49,9 @@ class ValhallaProviderTest extends TestCase
         ];
     }
 
-    private function request(array $vehicle, array $preferences = []): RouteRequest
+    private function request(array $vehicle, array $preferences = [], string $unitSystem = 'metric'): RouteRequest
     {
-        return RouteRequest::forVehicle(self::SLC, self::PARK_CITY, $vehicle, $preferences + RoutePreference::DEFAULTS);
+        return RouteRequest::forVehicle(self::SLC, self::PARK_CITY, $vehicle, $preferences + RoutePreference::DEFAULTS, $unitSystem);
     }
 
     /** A provider whose transport records each request body and answers with $responses in turn. */
@@ -200,6 +200,100 @@ class ValhallaProviderTest extends TestCase
         self::assertCount(3, Polyline::decode($routes[0]->polyline));
     }
 
+    public function testImperialUsersGetMilesAndUsEnglishInstructions(): void
+    {
+        $body = $this->sentRouteBody($this->request($this->vehicle('car'), [], 'imperial'));
+
+        self::assertSame('miles', $body['units']);
+        self::assertSame('en-US', $body['language']);
+        self::assertSame('instructions', $body['directions_type']);
+    }
+
+    public function testMetricUsersGetKilometresAndBritishEnglishInstructions(): void
+    {
+        $body = $this->sentRouteBody($this->request($this->vehicle('car'), [], 'metric'));
+
+        self::assertSame('kilometers', $body['units']);
+        self::assertSame('en-GB', $body['language']);
+    }
+
+    public function testDistancesInMilesComeBackInMetres(): void
+    {
+        $trip = $this->trip(33.3968, 2159.4);
+        $trip['legs'][0]['maneuvers'] = [['type' => 1, 'instruction' => 'Drive north on Main Street.', 'length' => 0.1342, 'time' => 24.3, 'begin_shape_index' => 0, 'end_shape_index' => 2]];
+
+        $routes = $this->provider($this->ok(['trip' => $trip]))->route($this->request($this->vehicle('car'), [], 'imperial'));
+
+        self::assertSame(53746.9, $routes[0]->distanceM);
+        self::assertSame(216.0, $routes[0]->maneuvers[0]->lengthM);
+    }
+
+    /** The maneuvers of the real SLC to Park City route, as Valhalla 3.9 words them, trimmed. */
+    public function testManeuversAreMappedIntoProviderNeutralValues(): void
+    {
+        $trip = $this->trip(33.4, 2159);
+        $trip['legs'][0]['maneuvers'] = [
+            ['type' => 1, 'instruction' => 'Drive north on Main Street.', 'verbal_pre_transition_instruction' => 'Drive north on Main Street. Then Turn right onto 300 South.', 'verbal_post_transition_instruction' => 'Continue for 700 feet.', 'street_names' => ['Main Street'], 'length' => 0.1342, 'time' => 24.325, 'begin_shape_index' => 0, 'end_shape_index' => 1],
+            ['type' => 20, 'instruction' => 'Take exit 145 on the right onto SR 224 South.', 'verbal_transition_alert_instruction' => 'Take exit 145 on the right.', 'verbal_pre_transition_instruction' => 'Take exit 145 on the right onto SR 224 South.', 'length' => 0.6431, 'time' => 41.9, 'begin_shape_index' => 1, 'end_shape_index' => 2],
+            ['type' => 26, 'instruction' => 'Enter the roundabout and take the 2nd exit.', 'roundabout_exit_count' => 2, 'length' => 0.1, 'time' => 12, 'begin_shape_index' => 2, 'end_shape_index' => 2],
+            ['type' => 33, 'instruction' => 'Transit connection.', 'length' => 0, 'time' => 0, 'begin_shape_index' => 2, 'end_shape_index' => 2],
+            ['type' => 4, 'instruction' => 'You have arrived at your destination.', 'verbal_transition_alert_instruction' => 'You will arrive at your destination.', 'verbal_pre_transition_instruction' => 'You have arrived at your destination.', 'length' => 0.0, 'time' => 0.0, 'begin_shape_index' => 2, 'end_shape_index' => 2],
+        ];
+
+        $maneuvers = $this->provider($this->ok(['trip' => $trip]))->route($this->request($this->vehicle('car'), [], 'imperial'))[0]->maneuvers;
+
+        self::assertSame(['start', 'exit_right', 'roundabout_enter', 'other', 'destination'], array_map(static fn ($maneuver) => $maneuver->type, $maneuvers));
+
+        $start = $maneuvers[0];
+        self::assertSame('Drive north on Main Street.', $start->instruction);
+        self::assertNull($start->verbalAlert);
+        self::assertSame('Drive north on Main Street. Then Turn right onto 300 South.', $start->verbalPre);
+        self::assertSame('Continue for 700 feet.', $start->verbalPost);
+        self::assertSame(['Main Street'], $start->streetNames);
+        self::assertSame(24.325, $start->timeS);
+        self::assertSame([0, 1], [$start->beginShapeIndex, $start->endShapeIndex]);
+
+        self::assertSame('Take exit 145 on the right.', $maneuvers[1]->verbalAlert);
+        self::assertSame([], $maneuvers[1]->streetNames);
+        self::assertNull($maneuvers[1]->verbalPost);
+        self::assertSame(2, $maneuvers[2]->roundaboutExitCount);
+        self::assertNull($maneuvers[0]->roundaboutExitCount);
+    }
+
+    public function testManeuversOfLaterLegsPointIntoTheJoinedLine(): void
+    {
+        $trip = $this->trip(10, 600);
+        $trip['legs'] = [
+            ['shape' => Polyline::encode([[40.0, -111.0], [40.05, -111.05], [40.1, -111.1]]), 'maneuvers' => [
+                ['type' => 1, 'instruction' => 'Drive north.', 'length' => 1, 'time' => 60, 'begin_shape_index' => 0, 'end_shape_index' => 2],
+                ['type' => 4, 'instruction' => 'You have arrived at your stop.', 'length' => 0, 'time' => 0, 'begin_shape_index' => 2, 'end_shape_index' => 2],
+            ]],
+            ['shape' => Polyline::encode([[40.1, -111.1], [40.2, -111.2]]), 'maneuvers' => [
+                ['type' => 1, 'instruction' => 'Drive north again.', 'length' => 1, 'time' => 60, 'begin_shape_index' => 0, 'end_shape_index' => 0],
+                ['type' => 10, 'instruction' => 'Turn right.', 'length' => 1, 'time' => 60, 'begin_shape_index' => 0, 'end_shape_index' => 1],
+                ['type' => 4, 'instruction' => 'You have arrived at your destination.', 'length' => 0, 'time' => 0, 'begin_shape_index' => 1, 'end_shape_index' => 1],
+            ]],
+        ];
+
+        $route = $this->provider($this->ok(['trip' => $trip]))->route($this->request($this->vehicle('car')))[0];
+
+        // The stop between legs is neither an arrival nor a fresh start.
+        self::assertSame(['start', 'right', 'destination'], array_map(static fn ($maneuver) => $maneuver->type, $route->maneuvers));
+        self::assertSame([2, 3], [$route->maneuvers[1]->beginShapeIndex, $route->maneuvers[1]->endShapeIndex]);
+        self::assertSame(3, $route->maneuvers[2]->beginShapeIndex);
+        self::assertCount(4, Polyline::decode($route->polyline));
+    }
+
+    public function testRerouteSendsTheHeadingWithATolerance(): void
+    {
+        $request = $this->request($this->vehicle('car'))->rerouteFrom(40.70, -111.70, 452.4);
+        $body = $this->sentRouteBody($request);
+
+        self::assertSame(['lat' => 40.70, 'lon' => -111.70, 'heading' => 92, 'heading_tolerance' => ValhallaProvider::HEADING_TOLERANCE], $body['locations'][0]);
+        self::assertSame(0, $body['alternates']);
+        self::assertArrayNotHasKey('heading', $this->sentRouteBody($this->request($this->vehicle('car')))['locations'][0]);
+    }
+
     public function testMultipleLegsAreJoinedIntoOnePolyline(): void
     {
         $trip = $this->trip(10, 600);
@@ -276,6 +370,107 @@ class ValhallaProviderTest extends TestCase
                 $_ENV['VALHALLA_URL'] = $previous;
             }
         }
+    }
+
+    /** trace_attributes' answer for $points: the same shape back, and these edges. */
+    private function traced(array $points, array $edges): array
+    {
+        return $this->ok(['shape' => Polyline::encode($points), 'edges' => $edges]);
+    }
+
+    public function testSpeedLimitsWalkTheRoutesEdgesAndJoinEqualStretches(): void
+    {
+        $this->sent = [];
+        $points = [[40.0, -111.0], [40.001, -111.0], [40.002, -111.0], [40.003, -111.0], [40.004, -111.0], [40.005, -111.0]];
+        $provider = $this->provider($this->traced($points, [
+            ['speed_limit' => 56, 'begin_shape_index' => 0, 'end_shape_index' => 1],
+            ['speed_limit' => 56, 'begin_shape_index' => 1, 'end_shape_index' => 2],
+            ['begin_shape_index' => 2, 'end_shape_index' => 3],
+            ['speed_limit' => 89, 'begin_shape_index' => 3, 'end_shape_index' => 4],
+            ['speed_limit' => 'unlimited', 'begin_shape_index' => 4, 'end_shape_index' => 5],
+        ]));
+
+        self::assertSame([[0, 2, 56], [3, 4, 89]], $provider->speedLimits(Polyline::encode($points), 'rv'), 'Unknown and unlimited stretches have no limit.');
+
+        self::assertCount(1, $this->sent);
+        self::assertSame('http://valhalla.test:8002/trace_attributes', $this->sent[0]['url']);
+        $body = $this->sent[0]['body'];
+        self::assertSame('edge_walk', $body['shape_match']);
+        self::assertSame('truck', $body['costing'], 'An RV is walked with the costing it was routed with.');
+        self::assertSame('kilometers', $body['units']);
+        self::assertSame($points, Polyline::decode($body['encoded_polyline']));
+        self::assertSame(['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'], $body['filters']['attributes']);
+    }
+
+    public function testALongRouteIsSentInPiecesWhoseIndexesJoinUp(): void
+    {
+        $this->sent = [];
+        // About 426 km between each pair of points: one piece each.
+        $points = [[40.0, -111.0], [40.0, -106.0], [40.0, -101.0]];
+        $provider = $this->provider(
+            $this->traced([$points[0], $points[1]], [['speed_limit' => 105, 'begin_shape_index' => 0, 'end_shape_index' => 1]]),
+            $this->traced([$points[1], $points[2]], [['speed_limit' => 105, 'begin_shape_index' => 0, 'end_shape_index' => 1]]),
+        );
+
+        self::assertSame([[0, 2, 105]], $provider->speedLimits(Polyline::encode($points), 'car'));
+        self::assertCount(2, $this->sent);
+        self::assertSame([$points[0], $points[1]], Polyline::decode($this->sent[0]['body']['encoded_polyline']));
+        self::assertSame([$points[1], $points[2]], Polyline::decode($this->sent[1]['body']['encoded_polyline']), 'The next piece starts where the last ended.');
+    }
+
+    public function testAPieceValhallaRefusesGoesWithoutLimitsAndTheRestKeepsThem(): void
+    {
+        $points = [[40.0, -111.0], [40.0, -106.0], [40.0, -101.0], [40.0, -96.0]];
+        $provider = $this->provider(
+            ['status' => 400, 'body' => json_encode(['error_code' => 443, 'error' => 'Exact route match algorithm failed to find path']), 'error' => ''],
+            // Valhalla's copy of the piece doesn't match it point for point: its indexes can't be trusted.
+            $this->traced([$points[1]], [['speed_limit' => 89, 'begin_shape_index' => 0, 'end_shape_index' => 1]]),
+            $this->traced([$points[2], $points[3]], [['speed_limit' => 97, 'begin_shape_index' => 0, 'end_shape_index' => 1]]),
+        );
+
+        self::assertSame([[2, 3, 97]], $provider->speedLimits(Polyline::encode($points), 'car'));
+    }
+
+    public function testAPointValhallaRepeatsInItsCopyStillLinesUp(): void
+    {
+        // It doubles a piece's last point when the piece ends exactly on a road's end.
+        $points = [[40.0, -111.0], [40.001, -111.0], [40.002, -111.0]];
+        $provider = $this->provider($this->ok([
+            'shape' => Polyline::encode([...$points, $points[2]]),
+            'edges' => [
+                ['speed_limit' => 56, 'begin_shape_index' => 0, 'end_shape_index' => 1],
+                ['speed_limit' => 89, 'begin_shape_index' => 1, 'end_shape_index' => 3],
+            ],
+        ]));
+
+        self::assertSame([[0, 1, 56], [1, 2, 89]], $provider->speedLimits(Polyline::encode($points), 'car'));
+    }
+
+    public function testSpeedLimitsFromAnEngineThatIsDownAreUnavailable(): void
+    {
+        $points = Polyline::encode([[40.0, -111.0], [40.001, -111.0]]);
+
+        foreach ([
+            'connection refused' => ['status' => 0, 'body' => null, 'error' => 'Failed to connect to valhalla.test port 8002'],
+            'server error' => ['status' => 500, 'body' => '{"error_code": 199, "error": "Unknown"}', 'error' => ''],
+        ] as $case => $response) {
+            try {
+                $this->provider($response)->speedLimits($points, 'car');
+                self::fail("Expected a RoutingException for {$case}.");
+            } catch (RoutingException $exception) {
+                self::assertSame(RoutingException::UNAVAILABLE, $exception->reason, $case);
+            }
+        }
+    }
+
+    public function testOnlyMotorVehiclesGetSpeedLimits(): void
+    {
+        $this->sent = [];
+        $points = Polyline::encode([[40.0, -111.0], [40.001, -111.0]]);
+
+        self::assertSame([], $this->provider()->speedLimits($points, 'bicycle'));
+        self::assertSame([], $this->provider()->speedLimits($points, 'walking'));
+        self::assertSame([], $this->sent, 'Nothing is asked.');
     }
 
     public function testVehicleLimitsNameOnlyWhatTheCostingApplies(): void

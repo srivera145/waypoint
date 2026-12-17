@@ -1,6 +1,8 @@
 <?php
 use EchoDial\Deck\Deck;
+use Keel\App\Models\User;
 use Keel\App\Models\Vehicle;
+use Keel\App\Models\VehicleIcon;
 use Keel\App\Models\VehicleType;
 use Keel\App\Services\Units;
 use Keel\Core\Csrf;
@@ -19,6 +21,7 @@ $unitChoices = [Units::IMPERIAL => 'Imperial (ft, lbs)', Units::METRIC => 'Metri
 <?php require __DIR__ . '/../partials/head.php'; ?>
 </head>
 <body>
+    <?php require __DIR__ . '/../partials/vehicle-icons.php'; ?>
     <span id="top" tabindex="-1"></span>
 
     <main class="container app-page stack stack-6">
@@ -92,7 +95,7 @@ $unitChoices = [Units::IMPERIAL => 'Imperial (ft, lbs)', Units::METRIC => 'Metri
                 }
                 ?>
                 <li class="list-row">
-                    <span class="emoji-tile" aria-hidden="true"><span class="emoji"><?= VehicleType::emoji($type) ?></span></span>
+                    <span class="emoji-tile vehicle-tile" aria-hidden="true"><svg class="vehicle-icon" viewBox="0 0 48 48" data-color="<?= VehicleIcon::color($vehicle['icon_color'] ?? null) ?>" focusable="false"><use href="#<?= VehicleIcon::symbol($type) ?>"></use></svg></span>
                     <div class="list-main">
                         <a class="list-title link-quiet truncate" href="/vehicles/<?= (int) $vehicle['id'] ?>/edit"><?= htmlspecialchars((string) $vehicle['name']) ?></a>
                         <span class="list-sub nums"><?= htmlspecialchars(implode(' · ', $details)) ?></span>
@@ -124,6 +127,65 @@ $unitChoices = [Units::IMPERIAL => 'Imperial (ft, lbs)', Units::METRIC => 'Metri
                     <div class="segmented" role="group" aria-labelledby="units-title">
                         <?php foreach ($unitChoices as $system => $label): ?>
                         <button type="submit" name="unit_system" value="<?= $system ?>" aria-pressed="<?= $system === $unitSystem ? 'true' : 'false' ?>"><?= htmlspecialchars($label) ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="alerts-title">
+            <div class="card-body">
+                <h2 id="alerts-title" class="card-title">Spoken alerts</h2>
+                <p class="text-sm text-muted">While navigating, say what Look Ahead finds: severe weather, road closures and accidents always, and the kinds you choose below. Turn instructions always come first, and Mute silences these too.</p>
+                <form method="POST" action="/settings/spoken-alerts">
+                    <?= Csrf::field() ?>
+                    <div class="segmented" role="group" aria-labelledby="alerts-title">
+                        <button type="submit" name="spoken_alerts" value="on" aria-pressed="<?= ($spokenAlerts ?? true) ? 'true' : 'false' ?>">On</button>
+                        <button type="submit" name="spoken_alerts" value="off" aria-pressed="<?= ($spokenAlerts ?? true) ? 'false' : 'true' ?>">Off</button>
+                    </div>
+                </form>
+                <form method="POST" action="/settings/spoken-categories" class="stack stack-3 vehicle-spoken">
+                    <?= Csrf::field() ?>
+                    <fieldset class="fieldset"<?= ($spokenAlerts ?? true) ? '' : ' disabled' ?>>
+                        <legend>Also announce, about 10 miles ahead</legend>
+                        <?php foreach (User::SPOKEN_CATEGORIES as $category => $label): ?>
+                        <label class="check">
+                            <input type="checkbox" name="categories[]" value="<?= $category ?>"<?= in_array($category, $spokenCategories ?? User::DEFAULT_SPOKEN_CATEGORIES, true) ? ' checked' : '' ?>>
+                            <span class="check-text"><span><?= htmlspecialchars($label) ?></span></span>
+                        </label>
+                        <?php endforeach; ?>
+                        <p class="help">Construction is said again at 2 miles.<?= ($spokenAlerts ?? true) ? '' : ' Turn spoken alerts on to choose.' ?></p>
+                    </fieldset>
+                    <div><button type="submit" class="btn btn-sm"<?= ($spokenAlerts ?? true) ? '' : ' disabled' ?>>Save</button></div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="facts-title">
+            <div class="card-body">
+                <h2 id="facts-title" class="card-title">Fun facts</h2>
+                <p class="text-sm text-muted">While navigating, a short spoken fact as you cross into a state, enter a town or pass a landmark. Facts are written by AI and can be wrong: say "that's wrong" after one to flag it, or "tell me more" for another. They wait for turn instructions, alerts and Road Battle rounds.</p>
+                <form method="POST" action="/settings/fun-facts" class="stack stack-2">
+                    <?= Csrf::field() ?>
+                    <div class="segmented" role="group" aria-labelledby="facts-title">
+                        <?php foreach (['off' => 'Off', 'occasional' => 'Occasional', 'regular' => 'Regular'] as $value => $label): ?>
+                        <button type="submit" name="fun_facts" value="<?= $value ?>" aria-pressed="<?= ($funFacts ?? 'occasional') === $value ? 'true' : 'false' ?>"><?= $label ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <p class="help">Occasional: at most one every 20 minutes. Regular: at most one every 10.</p>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="listening-title">
+            <div class="card-body">
+                <h2 id="listening-title" class="card-title">Listening</h2>
+                <p class="text-sm text-muted">How long Road Battle listens for answers after each question. If it doesn't catch an answer, it asks once to say it again and listens 5 seconds longer.</p>
+                <form method="POST" action="/settings/listening">
+                    <?= Csrf::field() ?>
+                    <div class="segmented" role="group" aria-labelledby="listening-title">
+                        <?php foreach ([8, 12, 16] as $seconds): ?>
+                        <button type="submit" name="listen_seconds" value="<?= $seconds ?>" aria-pressed="<?= (int) ($listenSeconds ?? 12) === $seconds ? 'true' : 'false' ?>"><?= $seconds ?> seconds</button>
                         <?php endforeach; ?>
                     </div>
                 </form>

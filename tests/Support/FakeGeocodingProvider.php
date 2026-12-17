@@ -17,8 +17,11 @@ class FakeGeocodingProvider implements GeocodingProvider
     /** @var list<array{lat: float, lng: float}> */
     public array $reverses = [];
 
-    /** @param list<PlaceResult> $places */
-    public function __construct(private array $places = [], private ?GeocodingException $failure = null)
+    /**
+     * @param list<PlaceResult> $places
+     * @param ?\Closure(float $lat, float $lng): PlaceResult $reverseAt answers reverse() by position, when given
+     */
+    public function __construct(private array $places = [], private ?GeocodingException $failure = null, private ?\Closure $reverseAt = null)
     {
     }
 
@@ -53,6 +56,21 @@ class FakeGeocodingProvider implements GeocodingProvider
             throw $this->failure;
         }
 
+        if ($this->reverseAt !== null) {
+            return ($this->reverseAt)($lat, $lng);
+        }
+
         return $this->places[0] ?? PlaceResult::unnamed($lat, $lng);
+    }
+
+    public function reverseMany(array $points): array
+    {
+        $answers = [];
+
+        foreach ($points as $key => [$lat, $lng]) {
+            $answers[$key] = $this->reverse((float) $lat, (float) $lng);
+        }
+
+        return $answers;
     }
 }

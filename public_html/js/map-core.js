@@ -11,7 +11,7 @@ import { layers, namedFlavor } from 'protomaps-basemaps';
 
 const ASSETS = '/vendor/protomaps-basemaps-assets@028c18f';
 const BASEMAP = 'protomaps';
-const ATTRIBUTION = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>';
+export const ATTRIBUTION ='<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>';
 
 /* Route lines, widest last: [zoom, width] pairs for a line-width interpolation. */
 const WIDTH = {
@@ -92,11 +92,12 @@ export function onThemeChange(callback) {
  * oklch() inside light-dark(), so the browser resolves one on a probe element for the
  * current theme and the result is read back off a one-pixel canvas.
  */
-export function tokenColor(token) {
+export function tokenColor(token, root = document.body) {
+	// Resolved inside root, so a subtree with its own data-theme gets its own colours.
 	const probe = document.createElement('span');
 	probe.hidden = true;
 	probe.style.color = `var(${token})`;
-	document.body.append(probe);
+	root.append(probe);
 	const resolved = getComputedStyle(probe).color;
 	probe.remove();
 
@@ -136,7 +137,21 @@ export const UNAVAILABLE_MESSAGES = {
 
 let protocol = null;
 
-function basemapStyle(tilesUrl, theme) {
+/** The archive at an absolute URL, readable through pmtiles:// by every map on the page. */
+export function registerArchive(url) {
+	if (protocol === null) {
+		protocol = new window.pmtiles.Protocol({ metadata: true });
+		maplibregl.addProtocol('pmtiles', protocol.tile);
+	}
+
+	const archive = new window.pmtiles.PMTiles(url);
+	protocol.add(archive);
+
+	return archive;
+}
+
+/** The basemap's MapLibre style for an absolute archive URL; the 3D view drapes it too (map-3d.js). */
+export function basemapStyle(tilesUrl, theme) {
 	return {
 		version: 8,
 		glyphs: `${location.origin}${ASSETS}/fonts/{fontstack}/{range}.pbf`,
@@ -154,21 +169,25 @@ function basemapStyle(tilesUrl, theme) {
  *
  * Until something else moves the camera, it shows the whole area the tile archive covers.
  * onFailure(reason) is called once if the basemap itself cannot be read.
+ *
+ * theme() picks the basemap's flavour, 'light' or 'dark'; by default the page's theme. A page
+ * that picks for itself (the driving view goes dark at night) calls refreshMapTheme(map)
+ * whenever its answer may have changed.
  */
-export function createMap({ container, tilesUrl, onFailure }) {
+const themeRefreshers = new WeakMap();
+
+export function refreshMapTheme(map) {
+	themeRefreshers.get(map)?.();
+}
+
+export function createMap({ container, tilesUrl, onFailure, theme = currentTheme }) {
 	const url = new URL(tilesUrl, location.href).href;
-
-	if (protocol === null) {
-		protocol = new window.pmtiles.Protocol({ metadata: true });
-		maplibregl.addProtocol('pmtiles', protocol.tile);
-	}
-
-	const archive = new window.pmtiles.PMTiles(url);
-	protocol.add(archive);
+	const archive = registerArchive(url);
+	let applied = theme();
 
 	const map = new maplibregl.Map({
 		container,
-		style: basemapStyle(url, currentTheme()),
+		style: basemapStyle(url, applied),
 		center: [-98.6, 39.8],
 		zoom: 3,
 		attributionControl: false,
@@ -187,7 +206,10 @@ export function createMap({ container, tilesUrl, onFailure }) {
 	});
 
 	archive.getHeader().then((header) => {
-		if (!moved) {
+		// The whole-US archive runs from -180 to 180: the Aleutians cross the antimeridian.
+		// Fitting that shows the whole world, so an archive that wide keeps the starting view
+		// above, the lower 48.
+		if (!moved && header.maxLon - header.minLon < 180) {
 			map.fitBounds([[header.minLon, header.minLat], [header.maxLon, header.maxLat]], { animate: false, padding: 20 });
 		}
 	}).catch(() => {
@@ -204,7 +226,16 @@ export function createMap({ container, tilesUrl, onFailure }) {
 
 	// A full reload rather than a diff: every paint colour changes, and RouteLayers puts its
 	// own layers back on 'style.load'.
-	onThemeChange((theme) => map.setStyle(basemapStyle(url, theme), { diff: false }));
+	const restyle = () => {
+		const next = theme();
+
+		if (next !== applied) {
+			applied = next;
+			map.setStyle(basemapStyle(url, next), { diff: false });
+		}
+	};
+	onThemeChange(restyle);
+	themeRefreshers.set(map, restyle);
 
 	return map;
 }
@@ -456,7 +487,8 @@ export class MapLayout {
 		this.handle = screen.querySelector('[data-sheet-handle]');
 		this.toggle = screen.querySelector('[data-sheet-toggle]');
 		this.body = this.sheet.querySelector('.map-sheet-body');
-		this.wide = matchMedia('(min-width: 64rem)');
+		// The same query as the column layout in keel.css: wide screens, and short landscape ones.
+		this.wide = matchMedia('(min-width: 64rem), (orientation: landscape) and (max-height: 540px)');
 
 		const sync = () => this.sync();
 		new ResizeObserver(sync).observe(this.top);

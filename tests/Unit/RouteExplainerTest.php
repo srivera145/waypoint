@@ -122,8 +122,9 @@ class RouteExplainerTest extends TestCase
             }
         }
 
-        // The scenarios between them reach every sentence the explainer can write.
-        $unreached = array_values(array_diff(array_keys($this->conditions()), array_keys($checked)));
+        // The scenarios between them reach every sentence explain() can write. avoids_closure
+        // comes from avoidsClosure(), from traffic data, and has its own test below.
+        $unreached = array_values(array_diff(array_keys($this->conditions()), array_keys($checked), ['avoids_closure']));
         self::assertSame([], $unreached, 'No scenario reaches: ' . implode(', ', $unreached));
         self::assertSame([], array_values(array_diff(array_keys($checked), array_keys($this->conditions()))));
     }
@@ -342,7 +343,18 @@ class RouteExplainerTest extends TestCase
             'uses_ferry' => static fn (array $f): bool => $f['avoid_ferries'] && $f['has_ferry'],
             'elevation_unavailable' => static fn (array $f): bool => $f['available'] === false,
             'elevation_partial' => static fn (array $f): bool => $f['coverage_pct'] < ElevationAnalyzer::MIN_COVERAGE_PCT,
+            'avoids_closure' => static fn (array $f): bool => $f['option_has_closure'] === false && $f['closure_distance_m'] > 0,
             'over_grade_limit' => static fn (array $f): bool => $f['max_grade_pct'] > $f['max_grade_limit_pct'],
         ];
+    }
+
+    public function testTheClosureSentenceSaysOnlyWhatTheTrafficDataShows(): void
+    {
+        $sentence = (new RouteExplainer('imperial'))->avoidsClosure(23 * 1609.344, 'tomtom:c1');
+
+        self::assertSame('Avoids a road closure reported 23 mi ahead on the fastest route.', $sentence['text']);
+        self::assertStringNotContainsString('23', $sentence['template']);
+        self::assertTrue($this->conditions()['avoids_closure']($sentence['facts'], [], []));
+        self::assertSame('Avoids a road closure reported 37 km ahead on the fastest route.', (new RouteExplainer('metric'))->avoidsClosure(23 * 1609.344, 'x')['text']);
     }
 }

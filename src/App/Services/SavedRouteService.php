@@ -34,10 +34,12 @@ class SavedRouteService
      * @param array{lat: float, lng: float, label: string} $origin
      * @param array{lat: float, lng: float, label: string} $destination
      * @param array $vehicle a vehicles row the user owns
+     * @param string $originSource SavedRoute::ORIGIN_DEVICE when the start was the user's own
+     *                             location, else SavedRoute::ORIGIN_PLACE
      * @return int|string the new route's id, or CHANGED
      * @throws RoutingException when the route cannot be planned again, or routing is not configured
      */
-    public function save(int $userId, array $origin, array $destination, array $vehicle, string $unitSystem, string $label, string $polyline, ?string $name): int|string
+    public function save(int $userId, array $origin, array $destination, array $vehicle, string $unitSystem, string $label, string $polyline, ?string $name, string $originSource = SavedRoute::ORIGIN_PLACE): int|string
     {
         $this->planner ??= new RoutePlanner();
         $plan = $this->planner->plan($userId, $origin, $destination, $vehicle, $unitSystem);
@@ -60,6 +62,7 @@ class SavedRouteService
 
         $id = SavedRoute::create($userId, [
             'vehicle_id' => (int) $vehicle['id'],
+            'origin_source' => $originSource,
             'name' => $name,
             'provider' => $plan['provider'],
             'request' => [
@@ -72,6 +75,8 @@ class SavedRouteService
             'summary' => [
                 'option' => $option,
                 'notices' => $plan['notices'],
+                // The units the turn-by-turn steps in 'option' are worded in.
+                'unit_system' => $unitSystem,
                 'vehicle' => [
                     'id' => (int) $vehicle['id'],
                     'name' => (string) $vehicle['name'],

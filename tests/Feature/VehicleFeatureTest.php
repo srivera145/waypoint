@@ -102,6 +102,31 @@ class VehicleFeatureTest extends TestCase
         self::assertSame(1, $this->activeCount($userId));
     }
 
+    public function testTheMapIconColorIsSavedShownAndChecked(): void
+    {
+        $user = $this->actingAs();
+        $this->post('/vehicles', $this->rvInput());
+        $vehicleId = $this->latestVehicleId((int) $user['id']);
+        self::assertSame('brand', $this->vehicleRow($vehicleId)['icon_color'], 'Waypoint teal unless chosen');
+
+        $this->post("/vehicles/{$vehicleId}/update", $this->rvInput(['icon_color' => 'red']));
+        self::assertSame('red', $this->vehicleRow($vehicleId)['icon_color']);
+
+        $form = $this->get("/vehicles/{$vehicleId}/edit")->body;
+        self::assertMatchesRegularExpression('/name="icon_color" value="red" checked/', $form);
+        self::assertStringContainsString('<symbol id="vi-rv"', $form);
+        self::assertSame(8, substr_count($form, 'name="icon_color"'));
+
+        $list = $this->get('/vehicles')->body;
+        self::assertStringContainsString('data-color="red"', $list);
+        self::assertStringContainsString('<use href="#vi-rv">', $list);
+
+        $refused = $this->post("/vehicles/{$vehicleId}/update", $this->rvInput(['icon_color' => 'chartreuse']));
+        self::assertSame(422, $refused->status);
+        self::assertStringContainsString('Choose one of the colors shown.', $refused->body);
+        self::assertSame('red', $this->vehicleRow($vehicleId)['icon_color']);
+    }
+
     public function testAnotherUserGetsNotFoundOnEveryVehicleUrl(): void
     {
         $owner = $this->actingAs(['email' => 'owner@example.test']);

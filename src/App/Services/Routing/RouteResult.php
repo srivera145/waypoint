@@ -15,6 +15,8 @@ readonly class RouteResult
      *        the vehicle (a commercial truck API reports these). A route with any is impassable
      *        and is never returned to the user. Valhalla enforces its restrictions while
      *        routing instead, so its routes always have none.
+     * @param list<Maneuver> $maneuvers turn-by-turn instructions, in order; empty when the
+     *        provider was not asked for them
      */
     public function __construct(
         public string $polyline,
@@ -26,12 +28,16 @@ readonly class RouteResult
         public bool $hasTimeRestrictions = false,
         public array $warnings = [],
         public array $violations = [],
+        public array $maneuvers = [],
     ) {
     }
 
     public function toArray(): array
     {
-        return get_object_vars($this);
+        $data = get_object_vars($this);
+        $data['maneuvers'] = array_map(static fn (Maneuver $maneuver): array => $maneuver->toArray(), $this->maneuvers);
+
+        return $data;
     }
 
     public static function fromArray(array $data): self
@@ -46,6 +52,7 @@ readonly class RouteResult
             hasTimeRestrictions: (bool) ($data['hasTimeRestrictions'] ?? false),
             warnings: array_values(array_map('strval', $data['warnings'] ?? [])),
             violations: array_values(array_map('strval', $data['violations'] ?? [])),
+            maneuvers: array_values(array_map(static fn (array $maneuver): Maneuver => Maneuver::fromArray($maneuver), array_filter((array) ($data['maneuvers'] ?? []), 'is_array'))),
         );
     }
 }

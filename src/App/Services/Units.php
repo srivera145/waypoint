@@ -178,6 +178,15 @@ class Units
         return $hours . ' h' . ($rest > 0 ? ' ' . $rest . ' min' : '');
     }
 
+    /**
+     * The language turn-by-turn instructions are worded in: US English for miles and feet,
+     * British English ("metres") for kilometres.
+     */
+    public static function directionsLanguage(string $system = self::IMPERIAL): string
+    {
+        return self::normalizeSystem($system) === self::METRIC ? 'en-GB' : 'en-US';
+    }
+
     /** Example inputs for help text, in the order a user of that system would reach for them. */
     public static function lengthExamples(string $system = self::IMPERIAL): string
     {

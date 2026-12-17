@@ -7,6 +7,9 @@ use PDOException;
 
 class Database
 {
+    /** The session time zone of every connection: UTC, as PHP runs in. */
+    public const TIME_ZONE = '+00:00';
+
     private static ?PDO $instance = null;
 
     public static function resetConnection(): void
@@ -32,6 +35,11 @@ class Database
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                     PDO::ATTR_EMULATE_PREPARES => false,
                 ]);
+                // Every timestamp is UTC: NOW() must agree with PHP's time(), whatever the
+                // database server's own clock is set to. Code compares the two (sign-in code
+                // expiry against NOW(), started_at against time()), and with a server in
+                // another zone they disagreed by hours.
+                self::$instance->exec("SET time_zone = '" . self::TIME_ZONE . "'");
             } catch (PDOException $e) {
                 error_log('[Keel] DB connection failed: ' . $e->getMessage());
                 throw new PDOException('Database connection failed.');

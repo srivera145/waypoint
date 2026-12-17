@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Waypoint</string>
+    <string name="title_activity_main">Waypoint</string>
+    <string name="package_name">io.echodial.waypoint</string>
+    <string name="custom_url_scheme">io.echodial.waypoint</string>
+
+    <!-- @capacitor-community/background-geolocation's navigating notification. Its title and
+         text come from the page (native-bridge.js): "Waypoint is navigating". -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Navigation</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_waypoint</string>
+    <string name="capacitor_background_geolocation_notification_color">#1F5FD1</string>
+</resources>

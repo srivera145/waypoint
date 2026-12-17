@@ -14,12 +14,14 @@ $isCustom = $isCustom ?? false;
 $showCustom = $showCustom ?? false;
 $customPersonalities = array_diff(RoutePreference::PERSONALITIES, RoutePreference::PRIMARY_PERSONALITIES);
 
-// Plan a Trip opens the map; the rest are placeholders until saved places and the assistant arrive.
+// Plan a Trip opens the map and Road Battle its setup; the rest are placeholders until saved
+// places and the assistant arrive.
 $quickActions = [
     ['icon' => 'home', 'label' => 'Home', 'href' => null],
     ['icon' => 'map-pin', 'label' => 'Work', 'href' => null],
     ['icon' => 'star', 'label' => 'Favorites', 'href' => null],
     ['icon' => 'calendar', 'label' => 'Plan a Trip', 'href' => '/map'],
+    ['icon' => 'users', 'label' => 'Road Battle', 'href' => '/battle/new'],
     ['icon' => 'sparkle', 'label' => 'Ask Waypoint', 'href' => null],
 ];
 
@@ -132,6 +134,16 @@ $includesTrailer = $overallLength !== null && (float) $overallLength !== (float)
                 <?php endif; ?>
                 <?php endif; ?>
             </form>
+        </section>
+
+        <section class="stack stack-3" aria-labelledby="account-title">
+            <h2 id="account-title" class="h5">Account</h2>
+            <p class="text-sm text-muted">Signed in as <?= htmlspecialchars((string) ($user['email'] ?? '')) ?>.</p>
+            <form method="POST" action="/logout/everywhere">
+                <?= Csrf::field() ?>
+                <button type="submit" class="btn btn-block">Sign out everywhere</button>
+            </form>
+            <p class="help">Signs you out on every phone and browser, including the ones that keep you signed in.</p>
         </section>
     </main>
 

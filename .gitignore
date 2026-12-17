@@ -16,3 +16,12 @@ storage/maps/*
 /docker/photon/.env
 /docker/photon/data/
 /docker/tiles/.env
+
+# pyosmium for scripts/import_places.php (docs/places-import.md)
+/scripts/places/.venv/
+
+# The pmtiles tool for cutting the basemap (docker/README.md, "Map tiles")
+/docker/tiles/bin/
+
+# Python bytecode
+__pycache__/

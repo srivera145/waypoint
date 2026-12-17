@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Waypoint can't be reached</title>
+<style>
+	:root { --bg: #f7f7f5; --fg: #1d1d1b; --muted: #5d5d58; --accent: #1f5fd1; --accent-fg: #fff; }
+	@media (prefers-color-scheme: dark) { :root { --bg: #151514; --fg: #f0f0ec; --muted: #a9a9a2; --accent: #7aa7ff; --accent-fg: #0d0d0c; } }
+	html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+	main { box-sizing: border-box; min-height: 100dvh; padding: max(24px, env(safe-area-inset-top)) 16px 24px; display: grid; place-content: center; gap: 12px; max-width: 28rem; margin: 0 auto; }
+	h1 { font-size: 1.375rem; margin: 0; }
+	p { margin: 0; color: var(--muted); }
+	button { font: inherit; font-weight: 600; min-height: 48px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-fg); padding: 0 20px; }
+	code { font-size: 0.875em; }
+	[data-url] { word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+	<h1>Waypoint can't be reached</h1>
+	<p>Check that the phone is online. If you are testing the dev site, the computer's PHP server and <code>adb reverse</code> need to be running (see the shell's README).</p>
+	<p data-where hidden>Tried: <code data-url></code></p>
+	<button type="button" data-retry>Try again</button>
+</main>
+<script>
+	/* MainActivity opens this page when the site itself fails to load (no connection, server
+	 * down), passing the address it tried in #u=. Only http(s) addresses are retried. */
+	(function () {
+		var raw = new URLSearchParams(location.hash.slice(1)).get('u') || '';
+		var target = null;
+
+		try {
+			var parsed = new URL(raw);
+			target = parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+		} catch (error) {
+			target = null;
+		}
+
+		if (target) {
+			document.querySelector('[data-url]').textContent = target;
+			document.querySelector('[data-where]').hidden = false;
+		}
+
+		var retry = function () {
+			if (target) {
+				location.replace(target);
+			} else {
+				history.back();
+			}
+		};
+
+		document.querySelector('[data-retry]').addEventListener('click', retry);
+		window.addEventListener('online', retry);
+	})();
+</script>
+</body>
+</html>

@@ -6,7 +6,9 @@ namespace Tests;
 
 use Dotenv\Dotenv;
 use Keel\App\Services\Geocoding\GeocodingProviders;
+use Keel\App\Services\LookAhead\LookAheadProviders;
 use Keel\App\Services\Routing\RoutingProviders;
+use Keel\App\Services\Trivia\TriviaProviders;
 use Keel\Core\Auth;
 use Keel\Core\CapturedResponseException;
 use Keel\Core\Csrf;
@@ -80,6 +82,8 @@ abstract class TestCase extends PhpUnitTestCase
         Auth::setUserId(null);
         RoutingProviders::useForTesting(null);
         GeocodingProviders::useForTesting(null);
+        LookAheadProviders::useForTesting();
+        TriviaProviders::useForTesting(null);
 
         $_SERVER = $this->serverBackup;
         $_GET = $this->getBackup;
@@ -388,19 +392,35 @@ abstract class TestCase extends PhpUnitTestCase
             'activity_log',
             'api_tokens',
             'auth_tokens',
+            'fact_flags',
+            'fact_plays',
             'failed_jobs',
             'files',
+            'game_players',
+            'game_rounds',
+            'games',
             'jobs',
+            'navigation_sessions',
             'organization_invites',
             'organizations',
+            'overnight_reports',
+            'overnight_stops',
             'place_cache',
+            'place_facts',
+            'places',
+            'provider_cache',
             'rate_limits',
+            'remember_tokens',
+            'rest_area_checks',
             'route_cache',
             'route_preferences',
             'saved_routes',
+            'speech_outcomes',
             'subscriptions',
             'trip_stops',
             'trips',
+            'trivia_generation_usage',
+            'trivia_questions',
             'users',
             'vehicles',
         ];

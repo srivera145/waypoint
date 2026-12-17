@@ -1,0 +1,13 @@
+# The PBF reader for scripts/import_places.php: pyosmium, the Python binding of libosmium,
+# maintained by the OpenStreetMap osmcode project. Pinned with hashes; install with
+#   python -m pip install --no-deps --require-hashes -r scripts/places/requirements.txt
+# --no-deps: pyosmium's one dependency, requests, is only for its replication tools.
+osmium==4.3.2 \
+    --hash=sha256:30bbdbc60770ed01373be8af031175eb350f4e839a64098bb902cb3a8b0954b9 \
+    --hash=sha256:3799c91ec427a3298302664179bde83b8fd96ca22dc68218b8d566056c841a71 \
+    --hash=sha256:68bf87c64c2ac79d8db4358dda283b0ac03e3e054adc5120b9bc8b0f91bbfb80 \
+    --hash=sha256:bb60311add237264e104ea7766a93fecbfb2062038b39297fcbe97a67e531053 \
+    --hash=sha256:604a3145aa755790b91e3eefac7ddbb74d31f188fddbbbb988877cba50e88eb7 \
+    --hash=sha256:f25c85085f4b2b26b10a430944112e2e1bf07e861fedac02079beb74af835622 \
+    --hash=sha256:8eb8fbd9393846ca69597aafb48004e026b067bf948db0eaf2030df79cf2ae09 \
+    --hash=sha256:13d9617b65101ba4722eeb3aabd50472e4d630e8d4bd41797bb94b551b3bb084

@@ -15,6 +15,14 @@
     AddType application/x-protobuf .pbf
 </IfModule>
 
+# The 3D view's Cesium build is about 13 MB uncompressed; compress it where mod_deflate is
+# loaded. Only that folder, so nothing the 2D map sends changes.
+<IfModule mod_deflate.c>
+    <If "%{REQUEST_URI} =~ m#^/vendor/cesium@#">
+        AddOutputFilterByType DEFLATE text/javascript application/javascript text/css application/json image/svg+xml
+    </If>
+</IfModule>
+
 # Block direct access to dotfiles served from this folder (e.g. .env if ever copied here by mistake).
 <FilesMatch "^\.">
     Require all denied

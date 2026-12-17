@@ -9,7 +9,8 @@ use Keel\Core\Env;
 use Tests\TestCase;
 
 /**
- * Against the Photon at PHOTON_URL (docker/photon with the Utah build), end to end through
+ * Against the Photon at PHOTON_URL (docker/photon with a build that has Utah in it: Utah alone,
+ * or the whole US), end to end through
  * GET /api/places. Skips itself when nothing answers there.
  */
 class PhotonSearchIntegrationTest extends TestCase
@@ -49,7 +50,9 @@ class PhotonSearchIntegrationTest extends TestCase
 
         self::assertContains(PlaceCategory::FUEL, $categories($this->getJson('/api/places/search?q=Chevron&lat=40.7608&lng=-111.891')->json()));
         self::assertContains(PlaceCategory::LODGING, $categories($this->getJson('/api/places/search?q=Motel+6&lat=40.7608&lng=-111.891')->json()));
-        self::assertContains(PlaceCategory::CAMPGROUND, $categories($this->getJson('/api/places/search?q=camp+ground&lat=40.7608&lng=-111.891')->json()));
+        // A named campground: with the whole US loaded, "camp ground" finds the hamlets of that
+        // name in other states first.
+        self::assertContains(PlaceCategory::CAMPGROUND, $categories($this->getJson('/api/places/search?q=Affleck+Park+Campground&lat=40.7608&lng=-111.891')->json()));
     }
 
     public function testReverseInDowntownSaltLakeCity(): void

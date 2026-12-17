@@ -91,6 +91,7 @@ class SavedRouteFeatureTest extends TestCase
         $request = json_decode($saved['request_json'], true);
 
         self::assertSame($vehicleId, (int) $saved['vehicle_id']);
+        self::assertSame(SavedRoute::ORIGIN_PLACE, $saved['origin_source'], 'Without origin_source the start is a picked place.');
         self::assertSame('fake', $saved['provider']);
         self::assertSame($option['polyline'], $saved['polyline']);
         self::assertSame(54100, (int) $saved['distance_m']);
@@ -135,6 +136,7 @@ class SavedRouteFeatureTest extends TestCase
             'polyline' => ['polyline' => ''],
             'vehicle_id' => ['vehicle_id' => 'mine'],
             'name' => ['name' => str_repeat('n', 101)],
+            'origin_source' => ['origin_source' => 'gps'],
         ];
 
         foreach ($cases as $field => $overrides) {
@@ -182,6 +184,32 @@ class SavedRouteFeatureTest extends TestCase
         self::assertSame(['lat' => 40.7608, 'lng' => -111.891], $route['origin']);
         self::assertNotEmpty($route['profile']);
         self::assertStringContainsString('/map?from=40.760800%2C-111.891000&amp;from_label=Salt+Lake+City&amp;to=40.646100%2C-111.498000&amp;to_label=Park+City', $page->body);
+        self::assertStringContainsString('From Salt Lake City to Park City', $page->body);
+    }
+
+    public function testARouteSavedFromTheDevicesLocationPlansAgainFromWhereTheUserIs(): void
+    {
+        $user = $this->actingAs();
+        $vehicleId = $this->vehicle((int) $user['id']);
+        $option = $this->plan($vehicleId)['options'][0];
+        $here = ['lat' => 40.7608, 'lng' => -111.891, 'label' => 'near 210 East 400 South'];
+
+        $response = $this->save($vehicleId, $option, ['origin' => $here, 'origin_source' => 'device']);
+        self::assertSame(201, $response->status, $response->body);
+        $id = (int) $response->json()['id'];
+        self::assertSame(SavedRoute::ORIGIN_DEVICE, SavedRoute::findForUser($id, (int) $user['id'])['origin_source']);
+
+        $page = $this->get('/routes/' . $id);
+        self::assertSame(200, $page->status);
+        self::assertStringContainsString('From Your location to Park City', $page->body);
+        self::assertStringNotContainsString('near 210 East 400 South', $page->body);
+
+        preg_match('/<a\b[^>]*\bhref="([^"]*)"[^>]*>(?:(?!<\/a>).)*Plan this trip again/s', $page->body, $match);
+        self::assertSame('/map?to=40.646100%2C-111.498000&to_label=Park+City&from=current', html_entity_decode($match[1] ?? '', ENT_QUOTES), 'No coordinates of the start in the link.');
+
+        // The map screen opens that link as "from your location".
+        $map = $this->get('/map?to=40.646100%2C-111.498000&to_label=Park+City&from=current');
+        self::assertSame(200, $map->status);
     }
 
     public function testTheListShowsOnlyTheUsersRoutes(): void

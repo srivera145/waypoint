@@ -244,6 +244,18 @@ class RouteExplainer
         return [$this->sentence('vehicle_limits', "Planned with OpenStreetMap's road limits for your vehicle's {dimensions}.", ['{dimensions}' => $list], $vehicleLimits)];
     }
 
+    /**
+     * "Avoids a road closure reported 23 mi ahead on the fastest route." Only for an option
+     * whose own traffic data shows no closure while the fastest route's shows one:
+     * LookAheadService checks that both came back before asking.
+     */
+    public function avoidsClosure(float $closureDistanceM, string $closureId): array
+    {
+        return $this->sentence('avoids_closure', 'Avoids a road closure reported {distance} ahead on the fastest route.', [
+            '{distance}' => Units::formatDistance($closureDistanceM, $this->unitSystem),
+        ], ['closure_distance_m' => $closureDistanceM, 'closure_id' => $closureId, 'option_has_closure' => false]);
+    }
+
     private function warning(array $warning): array
     {
         $code = $warning['code'];
